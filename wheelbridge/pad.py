@@ -37,17 +37,16 @@ PHYS = "wheelbridge/virtual-x360"
 
 UDEV_HELP = """\
 /dev/uinput is not writable by this user, so the virtual Xbox pad can't be created.
-One-time fix (run by an administrator; see README "uinput access"):
+One-time fix (run by an administrator, from the wheelbridge directory; see README "uinput access"):
 
-  sudo groupadd -r uinput
-  sudo usermod -aG uinput "$USER"
   sudo install -m 0644 udev/70-wheelbridge-uinput.rules /etc/udev/rules.d/
   echo uinput | sudo tee /etc/modules-load.d/uinput.conf
   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
 
-then log out and back in (group membership applies to new sessions) and check:
-  ls -l /dev/uinput    ->  crw-rw---- root uinput
-  id -nG               ->  ... uinput ..."""
+No re-login is needed: the rule's TAG+="uaccess" grants the logged-in desktop user. Check:
+  ls -l /dev/uinput     ->  crw-rw----+ root wheel ...
+  getfacl /dev/uinput   ->  user:<you>:rw-
+(No "wheel" group on this machine? Edit the rule to GROUP="input" first; see README.)"""
 
 
 class UinputUnavailable(RuntimeError):

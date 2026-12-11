@@ -143,14 +143,21 @@ class ShifterModel:
             self._blocked_gate = None
         if self._held_gates:
             # Some shifters overlap two gate switches during a fast throw;
-            # settle on whichever gate is still held.
-            return self._on_gate(next(reversed(self._held_gates)), next(reversed(self._held_gates.values())), True)
+            # settle on whichever gate is still held. If that gate already
+            # holds the box (or already ground and is waiting for the clutch),
+            # nothing changes, so don't report a second grind.
+            held_key, held_gear = next(reversed(self._held_gates.items()))
+            if held_gear == self.gear or held_gear == self._blocked_gate:
+                return []
+            return self._on_gate(held_key, held_gear, True)
         # Leaving a gate never needs the clutch.
         return self._move_to(NEUTRAL)
 
     def _sequential(self, step: int) -> list[ShiftEvent]:
         s = self.settings
-        if s.require_clutch and s.sequential_needs_clutch and not self.clutch_engaged:
+        # Independent of require_clutch (which gates only the H-pattern), as
+        # wheel.toml and the README describe it.
+        if s.sequential_needs_clutch and not self.clutch_engaged:
             target = self._sequential_target(step)
             if target == self.gear:
                 return []

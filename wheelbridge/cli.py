@@ -9,7 +9,17 @@ from pathlib import Path
 
 from .config import ConfigError, load_config
 
-DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "wheel.toml"
+def _default_config() -> Path:
+    """wheel.toml beside the source tree (a clone), else one in the current
+    directory (e.g. after `pip install`, run from a folder holding a config)."""
+    repo = Path(__file__).resolve().parent.parent / "wheel.toml"
+    if repo.is_file():
+        return repo
+    local = Path.cwd() / "wheel.toml"
+    return local if local.is_file() else repo
+
+
+DEFAULT_CONFIG = _default_config()
 
 
 def _need_evdev() -> None:

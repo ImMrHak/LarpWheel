@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "wheelbridge"
 version = "1.0.0"
@@ -20,6 +24,9 @@ hardware = ["evdev>=1.6"]
 
 [project.scripts]
 wheelbridge = "wheelbridge.cli:main"
+
+[tool.setuptools]
+packages = ["wheelbridge"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

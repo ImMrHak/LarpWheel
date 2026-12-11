@@ -87,7 +87,7 @@ class StatusLine:
             self.width = len(line)
         if self.file:
             try:
-                tmp = self.file.with_suffix(".tmp")
+                tmp = self.file.with_name(self.file.name + ".tmp")
                 tmp.write_text(line + "\n")
                 tmp.replace(self.file)
             except OSError as exc:
@@ -230,31 +230,31 @@ class Bridge:
 
     def _drive(self, devices: OpenDevices, wake_r: int) -> None:
         assert self.pad is not None
-        infos = _axis_infos(devices)
-        axes = resolve_axes(self.config, infos, devices.match.rotation_deg)
-        log.info(
-            "steering: raw %d/%d/%d, %g° wheel, full stick at ±%g°; pedals: thr=%s brk=%s clutch=%s",
-            axes.steering.minimum, axes.steering.middle, axes.steering.maximum, axes.rotation_deg,
-            min(self.config.steering.lock_deg, axes.rotation_deg) / 2,
-            axes.throttle, axes.brake, axes.clutch,
-        )
-        if self.config.calibration_file is None or not self.config.calibration_file.exists():
-            log.info("no calibration file; ranges come from the driver (run `wheelbridge calibrate` for exact ones)")
-        translator = Translator(self.config, axes)
-        now = time.monotonic()
-        for role, device in devices.by_role.items():
-            translator.resync(role, *_device_state(device), now)
-
         force: WheelForceOutput | None = None
-        wheel = devices.by_role[PRIMARY_ROLE]
-        if self.config.ffb.enabled:
-            force = WheelForceOutput(wheel, self.config.ffb)
-            log.info("force feedback: %s", force.describe())
-
-        self.pad.emit(translator.frame(now))
-        self._log_shifts(translator)
-        watched = [*devices.by_fd, self.pad.fd, wake_r]
+        # Everything after opening, including range resolution that can raise
+        # ValueError, sits inside this try so the wheel is always ungrabbed.
         try:
+            infos = _axis_infos(devices)
+            axes = resolve_axes(self.config, infos, devices.match.rotation_deg)
+            log.info(
+                "steering: raw %d/%d/%d, %g° wheel, full stick at ±%g°; pedals: thr=%s brk=%s clutch=%s",
+                axes.steering.minimum, axes.steering.middle, axes.steering.maximum, axes.rotation_deg,
+                min(self.config.steering.lock_deg, axes.rotation_deg) / 2,
+                axes.throttle, axes.brake, axes.clutch,
+            )
+            if self.config.calibration_file is None or not self.config.calibration_file.exists():
+                log.info("no calibration file; ranges come from the driver (run `wheelbridge calibrate` for exact ones)")
+            translator = Translator(self.config, axes)
+            now = time.monotonic()
+            for role, device in devices.by_role.items():
+                translator.resync(role, *_device_state(device), now)
+
+            if self.config.ffb.enabled:
+                force = WheelForceOutput(devices.by_role[PRIMARY_ROLE], self.config.ffb)
+                log.info("force feedback: %s", force.describe())
+
+            self.pad.emit(translator.frame(now))
+            self._log_shifts(translator)
             while not self.stop_requested:
                 now = time.monotonic()
                 pulses_were_active = translator.next_deadline() is not None
@@ -262,6 +262,8 @@ class Bridge:
                 if self.status.interval > 0:
                     deadlines.append(self.status.next_at)
                 timeout = max(0.0, min(deadlines) - now) if deadlines else 1.0
+                # Rebuilt every pass: a lost extra device drops out of by_fd.
+                watched = [*devices.by_fd, self.pad.fd, wake_r]
                 readable, _, _ = select.select(watched, [], [], min(timeout, 1.0))
                 now = time.monotonic()
                 dirty = False
@@ -270,9 +272,9 @@ class Bridge:
                         _drain(wake_r)
                     elif fd == self.pad.fd:
                         self._serve_ff(now)
-                    else:
+                    elif fd in devices.by_fd:
                         role, device = devices.by_fd[fd]
-                        dirty |= self._read_device(translator, role, device, now)
+                        dirty |= self._read_device(translator, devices, role, device, now)
                 # Emit on each complete wheel report, and while a shift pulse
                 # runs or has just ended (so its release reaches the game).
                 if dirty or pulses_were_active or translator.next_deadline() is not None:
@@ -286,7 +288,7 @@ class Bridge:
                 force.close()
             self._close_devices(devices)
 
-    def _read_device(self, translator: Translator, role: str, device, now: float) -> bool:
+    def _read_device(self, translator: Translator, devices: OpenDevices, role: str, device, now: float) -> bool:
         dirty = False
         try:
             for event in device.read():
@@ -308,6 +310,14 @@ class Bridge:
                 if role == PRIMARY_ROLE:
                     raise DeviceLost(f"{device.path}: {exc.strerror}") from None
                 log.warning("extra device %r lost (%s); its inputs are released", role, exc.strerror)
+                # Stop selecting on the dead fd, or select() reports it
+                # readable forever and the loop spins at 100% CPU.
+                devices.by_fd.pop(device.fd, None)
+                devices.by_role.pop(role, None)
+                try:
+                    device.close()
+                except OSError:
+                    pass
                 return True
             raise
         return dirty

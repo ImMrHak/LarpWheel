@@ -1,6 +1,7 @@
-# Lets members of the "wheel" group create virtual input devices, which
-# wheelbridge needs for its virtual Xbox 360 pad. Install to /etc/udev/rules.d/.
-# Anyone in this group can inject keyboard/mouse input into the session, so
-# only add trusted users. (On a machine without a "wheel" group, use
-# GROUP="input", or replace with TAG+="uaccess" for the active session user.)
+# Lets wheelbridge create its virtual Xbox 360 pad. Install to /etc/udev/rules.d/.
+# TAG+="uaccess" grants the logged-in desktop user (systemd-logind ACL, no
+# re-login needed); GROUP="wheel" + MODE="0660" is a fallback for that group.
+# Anyone who can open /dev/uinput can inject keyboard/mouse input into the
+# session, so only trusted users should have it. On a machine without a "wheel"
+# group, change it to GROUP="input" or drop GROUP=/MODE= and keep only uaccess.
 KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="wheel", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"

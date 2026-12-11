@@ -16,6 +16,7 @@ from . import codes
 from .config import BridgeConfig, parse_config
 from .mapping import STICK_MAX, STICK_MIN, PadState
 from .pad import PadEmitter
+from .shifter import ShifterMode
 from .translator import AxisInfo, Translator, resolve_axes
 
 W = "wheel"
@@ -142,9 +143,17 @@ def _sweep_user_config(run: _Run, config: BridgeConfig) -> None:
     for pedal in (config.throttle, config.brake, config.clutch.pedal):
         if pedal.axis is not None and pedal.range is None:
             infos[pedal.axis] = AxisInfo(0, 255, 255)
-    axes = resolve_axes(config, infos, None)
-    # A shifter can't stay in reverse during a sweep; test the raw mapping.
-    t = Translator(replace(config, buttons={}), axes)
+    # Test the raw mapping: with the shifter off, a simulated N (with
+    # neutral_cuts_throttle) or R (with reverse_swaps_pedals) can't zero or
+    # swap the pedals mid-sweep and report a valid config as broken.
+    sweep_config = replace(config, buttons={}, shifter=replace(config.shifter, mode=ShifterMode.NONE))
+    try:
+        axes = resolve_axes(sweep_config, infos, None)
+        t = Translator(sweep_config, axes)
+    except ValueError as exc:
+        # e.g. deadzone_deg not smaller than half of a lock clamped to rotation_deg
+        run.check("steering settings usable", False, str(exc))
+        return
     rng = axes.steering
     previous = STICK_MIN - 1
     monotonic = True

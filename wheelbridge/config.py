@@ -10,6 +10,7 @@ is ``wheel`` (the auto-detected device, default) or the ``role`` of a
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -35,6 +36,7 @@ from .shifter import (
 )
 
 PRIMARY_ROLE = "wheel"
+_VID_PID = re.compile(r"[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4})?")
 
 
 class ConfigError(ValueError):
@@ -321,6 +323,9 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         extra=tuple(extras),
     )
     dev.finish()
+    if device.vid_pid and not _VID_PID.fullmatch(device.vid_pid.strip()):
+        # Checked here so `list` / `run` report a config error instead of a traceback.
+        raise ConfigError(f"device.vid_pid = {device.vid_pid!r} must look like \"046d:c24f\" (or a bare vendor \"046d\")")
     roles = {PRIMARY_ROLE} | {extra.role for extra in extras}
 
     # [calibration]
@@ -431,10 +436,13 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         )
     except ValueError as exc:
         raise ConfigError(str(exc)) from None
-    if shifter.require_clutch and clutch_mode != "gate":
-        raise ConfigError("shifter.require_clutch = true needs clutch.mode = \"gate\"")
-    if shifter.require_clutch and clutch_pedal.axis is None and not clutch.keys:
-        raise ConfigError("shifter.require_clutch = true but no clutch axis or clutch.keys is configured")
+    for flag in ("require_clutch", "sequential_needs_clutch"):
+        if not getattr(shifter, flag):
+            continue
+        if clutch_mode != "gate":
+            raise ConfigError(f"shifter.{flag} = true needs clutch.mode = \"gate\"")
+        if clutch_pedal.axis is None and not clutch.keys:
+            raise ConfigError(f"shifter.{flag} = true but no clutch axis or clutch.keys is configured")
 
     act = sh.sub("actions")
     table: dict[ShiftKind, Action] = {}

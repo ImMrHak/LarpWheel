@@ -91,7 +91,8 @@ class AccessTests(unittest.TestCase):
             os.chmod(handle.name, 0o400)
             with self.assertRaises(UinputUnavailable) as ctx:
                 check_uinput_access(handle.name)
-            self.assertIn("usermod -aG uinput", str(ctx.exception))
+            self.assertIn("70-wheelbridge-uinput.rules", str(ctx.exception))
+            self.assertIn("uaccess", str(ctx.exception))
 
 
 if __name__ == "__main__":
