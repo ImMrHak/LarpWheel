@@ -1,0 +1,25 @@
+[project]
+name = "wheelbridge"
+version = "1.0.0"
+description = "Steering wheel -> virtual Xbox 360 pad bridge (evdev/uinput) for games under Wine/larp"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "wheelbridge contributors" }]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+]
+# python-evdev comes from the distribution (Arch: python-evdev); the mapping
+# core and the tests need only the standard library.
+dependencies = []
+
+[project.optional-dependencies]
+hardware = ["evdev>=1.6"]
+
+[project.scripts]
+wheelbridge = "wheelbridge.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
