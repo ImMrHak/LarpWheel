@@ -322,7 +322,7 @@ class Bridge:
                 if force is not None:
                     rumble = self.mixer.level(now)
                     force.update(rumble, now)
-                    force.feel(translator.ffb_position(), rumble, now)
+                    force.feel(translator.ffb_position(), rumble, now, translator.ffb_load())
                 self._log_shifts(translator, force, now)
                 self.status.update(translator, now, force)
         finally:

@@ -256,6 +256,9 @@ class ShiftActions:
     # gear only unlocks part of the engine, shifting up unlocks the rest.
     # Empty = no per-gear cap.
     gear_throttle: tuple[float, ...] = ()
+    # Engine braking in gear with the throttle released: brake strength in
+    # first gear (0..0.5); higher gears scale down from it. 0 = off.
+    engine_brake: float = 0.0
     brake_tap_ms: int = 120
     brake_tap_strength: float = 0.35
     tap_ms: int = 80
@@ -279,12 +282,22 @@ class ShiftActions:
         for value in self.gear_throttle:
             if not 0.0 <= value <= 1.0:
                 raise ValueError("shifter.behaviour.gear_throttle values must be 0..1")
+        if not 0.0 <= self.engine_brake <= 0.5:
+            raise ValueError("shifter.behaviour.engine_brake must be 0..0.5")
 
     def throttle_cap(self, gear: int) -> float:
         """Most throttle stick (0..1) this forward gear may output."""
         if not self.gear_throttle or gear < 1:
             return 1.0
         return self.gear_throttle[min(gear - 1, len(self.gear_throttle) - 1)]
+
+    def engine_brake_for(self, gear: int, gears: int) -> float:
+        """Brake strength from engine braking in ``gear`` (low gears drag
+        most). Scales linearly from ``engine_brake`` in 1st down to 1/gears
+        in the top gear."""
+        if self.engine_brake <= 0.0 or gear < 1 or gears < 1:
+            return 0.0
+        return self.engine_brake * (gears - min(gear, gears) + 1) / gears
 
     def action_for(self, kind: ShiftKind) -> Action:
         return self.table.get(kind, Action("none"))

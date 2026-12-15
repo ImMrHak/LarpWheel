@@ -75,12 +75,16 @@ class FeelSettings:
     friction: float = 0.06
     vibration_from_rumble: float = 0.35
     vibration_hz: float = 45.0
+    # Extra self-centring under throttle/brake load: 0 = one constant weight,
+    # 0.6 = 60% heavier while the pedals are buried (the car is moving), light
+    # again when coasting or parked.
+    weight_from_load: float = 0.0
     constant_invert: bool = False
     update_ms: int = 10
     deadband: float = 0.01
 
     def __post_init__(self) -> None:
-        for name in ("self_center", "damping", "friction", "vibration_from_rumble"):
+        for name in ("self_center", "damping", "friction", "vibration_from_rumble", "weight_from_load"):
             value = getattr(self, name)
             if not 0.0 <= value <= 1.0:
                 raise ValueError(f"ffb.feel.{name} must be 0..1, got {value}")
@@ -211,8 +215,10 @@ class ForceModel:
     def next_tick(self) -> float:
         return (self.last_tick or 0.0) + self.settings.tick_s
 
-    def step(self, position: float | None, rumble: float, now: float) -> float:
-        """Advance one tick and return the signed force in -1..1."""
+    def step(self, position: float | None, rumble: float, now: float, load: float = 0.0) -> float:
+        """Advance one tick and return the signed force in -1..1. ``load`` is
+        the driver's pedal effort 0..1 (0 coasting/parked, 1 buried) and only
+        scales the self-centring weight."""
         s = self.settings
         dt = s.tick_s if self.last_tick is None else max(1e-4, min(0.1, now - self.last_tick))
         self.last_tick = now
@@ -230,7 +236,8 @@ class ForceModel:
                 self.velocity += alpha * (raw_velocity - self.velocity)
             self.last_position = position
 
-        spring = -s.self_center * position if position is not None else 0.0
+        load = max(0.0, min(1.0, load))
+        spring = -s.self_center * (1.0 + s.weight_from_load * load) * position if position is not None else 0.0
         damping = -s.damping * max(-1.0, min(1.0, self.velocity / DAMPING_FULL_SPEED))
         friction = -s.friction * math.tanh(self.velocity / FRICTION_RAMP_SPEED)
 

@@ -210,7 +210,7 @@ Every option is documented inline in the shipped `wheel.toml`. The important one
 | `[buttons]` | wheel code → pad target(s), incl. the at-the-wheel aliases above |
 | `[[device.extra]]` | separate pedals / shifter boxes, addressed as `role:CODE` |
 | `ffb.*` | mode, gain, autocenter spring, native rumble forwarding |
-| `ffb.feel.*` | synthesized feel: `self_center`, `damping`, `friction`, `vibration_from_rumble`, `vibration_hz`, `constant_invert`, `update_ms`, `deadband` |
+| `ffb.feel.*` | synthesized feel: `self_center`, `damping`, `friction`, `vibration_from_rumble`, `vibration_hz`, `weight_from_load`, `constant_invert`, `update_ms`, `deadband` |
 | `control.socket` | the menu's socket path (`""` = runtime dir, `"off"`) |
 
 Unknown keys, wrong types and out-of-range numbers are errors that name the
@@ -232,6 +232,7 @@ jitter reached the stick. The defaults now address all three:
 | `steering.smoothing_ms` | 12 | — | raise to 20 for calmer, lower for sharper |
 | `steering.lock_deg` | 900 | lower = quicker car | raise = calmer car |
 | `steering.curve = "gamma"`, `gamma` | linear | — | 1.3–1.5 = gentler near centre |
+| `ffb.feel.weight_from_load` | 0.5 | lighter when parked | heavier under throttle/brake; 0 = one weight always |
 
 Tune it live: start the bridge, open `./wheelbridge.sh menu`, drive, change
 one slider, **Apply live**, drive again, then **Save** what you like.
@@ -284,11 +285,14 @@ The shifter layer is a *simulation* that makes the hardware feel connected:
 * **The box actually drives the car** (all on in the shipped `wheel.toml`):
   `neutral_cuts_throttle` cuts the throttle in simulated N; `clutch_cuts_throttle`
   cuts it while the clutch pedal is down (drive disengaged — clutch in and
-  throttle does nothing, like a real manual); and `gear_throttle` lists the
-  most throttle each forward gear may get (`[0.35, 0.50, 0.65, 0.80, 0.90,
-  1.00]`: a low gear only unlocks part of the engine, shifting up unlocks
-  the rest). Without them the shifter is only a status display and the game's
-  automatic box pulls the car in every gear.
+  throttle does nothing, like a real manual); `clutch.slip` (0.2) makes the
+  pedal below the bite point a slip range instead of an on/off cut, so
+  easing it out launches progressively; `engine_brake` (0.08) drags like
+  engine braking when coasting in gear (1st most, top gear a sixth of it);
+  and `gear_throttle` lists the most throttle each forward gear may get
+  (`[0.35, 0.50, 0.65, 0.80, 0.90, 1.00]`: a low gear only unlocks part of the
+  engine, shifting up unlocks the rest). Without them the shifter is only a
+  status display and the game's automatic box pulls the car in every gear.
 
 The simulated gear appears in the status line and the log, always marked
 "(sim)" / "simulated". The car's RPM and real gear are whatever the game's
@@ -335,6 +339,9 @@ namely the wheel's angle, its speed and the game's rumble. It is the sum of:
   square wave at `vibration_hz`. Skids, crashes and rough ground become a
   shake. The frequency snaps to what the tick can draw: at 10 ms, 45 Hz plays
   as an even 50 Hz instead of aliasing into a 10 Hz wobble.
+* **weight from load**: the self-centring is scaled by `1 + weight_from_load ×
+  max(throttle, brake)`. Standing still with the pedals up the rim is light;
+  driving on the pedals it is up to 1.5× heavier at the shipped 0.5.
 * **shift pulses**: the clunk / grind from [Transmission](#transmission-read-this).
 
 The sum is clipped to ±1 and uploaded as one `FF_CONSTANT` effect that is

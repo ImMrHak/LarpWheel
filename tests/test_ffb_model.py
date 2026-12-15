@@ -47,6 +47,14 @@ class SpringTests(unittest.TestCase):
         self.assertEqual(m.step(None, 0.0, 1.0), 0.0)
         self.assertEqual(m.velocity, 0.0)
 
+    def test_weight_from_load_heavier_under_pedals(self):
+        m = model(self_center=0.4, weight_from_load=0.5)
+        self.assertAlmostEqual(m.step(0.5, 0.0, 0.0, load=0.0), -0.2)
+        m = model(self_center=0.4, weight_from_load=0.5)
+        self.assertAlmostEqual(m.step(0.5, 0.0, 0.0, load=1.0), -0.3)
+        m = model(self_center=0.4, weight_from_load=0.5)
+        self.assertAlmostEqual(m.step(-0.5, 0.0, 0.0, load=0.5), 0.25)
+
 
 class DampingFrictionTests(unittest.TestCase):
     def test_damping_opposes_motion_both_ways(self):

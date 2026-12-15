@@ -152,6 +152,8 @@ class Translator:
         self._pending_shifts: deque[ShiftEvent] = deque(maxlen=64)
         self._pulses: list[_Pulse] = []
         self._clutch_engaged = False
+        self._clutch_press = 0.0  # pedal travel past the top, 0..1
+        self._drive_load = 0.0  # pedal effort for the FFB weight, 0..1
         self._steer_filter = LowPass(config.steering.smoothing_ms)
         self._last_frame: float | None = None
 
@@ -231,20 +233,29 @@ class Translator:
         brake = self._pedal(cfg.brake, self.axes.brake)
         if self._shifter_active:
             gear = self.shifter.gear
-            if self._clutch_engaged and cfg.actions.clutch_cuts_throttle:
-                # Clutch pedal down = drive disengaged. The engine may rev but
-                # the car must not pull, like a real manual.
-                throttle = 0.0
-            elif gear == REVERSE and cfg.actions.reverse_swaps_pedals:
+            self._drive_load = max(throttle, brake)
+            if gear == REVERSE and cfg.actions.reverse_swaps_pedals:
                 # The title reverses on the brake trigger; with the simulated
                 # box in R the throttle pedal drives backwards.
                 brake, throttle = max(brake, throttle), 0.0
-            elif gear == NEUTRAL and cfg.actions.neutral_cuts_throttle:
+            engagement = 1.0
+            if cfg.actions.clutch_cuts_throttle:
+                # Clutch pedal down = drive disengaged; releasing it through
+                # clutch.slip lets the drive in progressively, like a launch.
+                engagement = self._clutch_engagement()
+                brake *= engagement
+                throttle *= engagement
+            if gear == NEUTRAL and cfg.actions.neutral_cuts_throttle:
                 throttle = 0.0
             elif gear >= 1:
                 # A low gear only gets part of the engine; shifting up unlocks
                 # the rest, so the shifter actually drives the car.
                 throttle = min(throttle, cfg.actions.throttle_cap(gear))
+                # Coasting in gear drags the engine (low gears most).
+                if cfg.actions.engine_brake > 0.0 and throttle < 0.02 and engagement > 0.5:
+                    brake = max(brake, cfg.actions.engine_brake_for(gear, cfg.shifter.gears))
+        else:
+            self._drive_load = max(throttle, brake)
 
         targets: set[str] = set()
         for key in self.keys_down:
@@ -357,13 +368,34 @@ class Translator:
 
     def _update_clutch(self, now: float) -> None:
         clutch = self.config.clutch
-        engaged = any(key in self.keys_down for key in clutch.keys)
-        if not engaged and clutch.pedal.axis is not None:
-            engaged = self._pedal(clutch.pedal, self.axes.clutch) >= clutch.threshold
+        by_key = any(key in self.keys_down for key in clutch.keys)
+        pedal = self._pedal(clutch.pedal, self.axes.clutch)
+        self._clutch_press = 1.0 if by_key else pedal
+        engaged = self._clutch_press >= clutch.threshold
         if engaged != self._clutch_engaged:
             self._clutch_engaged = engaged
             if clutch.mode == "gate":
                 self._handle_shifts(self.shifter.set_clutch(engaged), now)
+
+    def _clutch_engagement(self) -> float:
+        """Drive not cut by the clutch: 1 fully engaged, 0 fully disengaged.
+        Between threshold - slip and threshold it slips linearly."""
+        clutch = self.config.clutch
+        slip = min(clutch.slip, clutch.threshold)
+        if slip <= 0.0:
+            return 0.0 if self._clutch_engaged else 1.0
+        press = self._clutch_press
+        if press >= clutch.threshold:
+            return 0.0
+        low = clutch.threshold - slip
+        if press <= low:
+            return 1.0
+        return (clutch.threshold - press) / slip
+
+    def ffb_load(self) -> float:
+        """Driver pedal effort 0..1 for the FFB weight (heavy under throttle
+        or brake, light coasting or parked)."""
+        return self._drive_load
 
     def _handle_shifts(self, events: list[ShiftEvent], now: float) -> None:
         actions = self.config.actions

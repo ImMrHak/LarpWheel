@@ -82,6 +82,10 @@ gamma = 1.0
 # "none":   read and shown, otherwise unused
 mode = "gate"
 threshold = 0.6
+# Below the bite point the clutch slips instead of cutting the drive: the
+# pedal from (threshold - slip) to threshold scales the throttle (0 = on/off
+# cut). 0.2 gives a progressive launch: you can hold the car on the pedal.
+slip = 0.2
 button = []
 keys = []                   # wheel buttons that also count as "clutch in"
 
@@ -134,6 +138,9 @@ reverse_swaps_pedals = true   # in simulated R the throttle drives LT (the game 
 neutral_cuts_throttle = true  # in simulated N the throttle does nothing
 clutch_cuts_throttle = true   # clutch pedal down = no drive, like a real manual
 gear_throttle = [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]
+# Coasting in gear with the throttle released drags the engine: brake in 1st
+# gear (0..0.5), less in each higher gear (6th gets a sixth of it).
+engine_brake = 0.08
 brake_tap_ms = 120
 brake_tap_strength = 0.35
 tap_ms = 80
@@ -200,6 +207,9 @@ damping = 0.30              # resistance at a brisk 4 lock-widths/s
 friction = 0.06             # constant resistance while turning; hides gear cogging
 vibration_from_rumble = 0.35   # game rumble -> rim shake amplitude (0 = off)
 vibration_hz = 45           # shake frequency; snapped to what update_ms can draw (10 ms -> 50 Hz)
+# Extra self-centring under throttle/brake effort: 0 = same weight parked and
+# driving, 0.6 = 60% heavier while the pedals are buried, light coasting.
+weight_from_load = 0.5
 constant_invert = false     # flip the force direction (see above)
 update_ms = 10              # force update period: 100 updates/s at most
 deadband = 0.01             # skip updates smaller than this (keeps USB quiet when steady)

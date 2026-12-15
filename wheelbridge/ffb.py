@@ -342,12 +342,12 @@ class WheelForceOutput:
 
     # -- synthesized constant-force feel ------------------------------------
 
-    def feel(self, position: float | None, rumble: float, now: float) -> None:
+    def feel(self, position: float | None, rumble: float, now: float, load: float = 0.0) -> None:
         """One pass of the loop: steps the model when a tick is due and
         uploads the new force if it moved by more than the dead band."""
         if self.strategy != Strategy.CONSTANT or not self.model.due(now):
             return
-        force = self.model.step(position, rumble, now)
+        force = self.model.step(position, rumble, now, load)
         deadband = self.settings.feel.deadband
         crossed_zero = (force == 0.0) != (self.current == 0.0)
         if self._playing and abs(force - self.current) < deadband and not crossed_zero:

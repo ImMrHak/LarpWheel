@@ -127,6 +127,9 @@ class ClutchConfig:
     # threshold it holds `button`; "none": read but unused.
     mode: str = "gate"
     threshold: float = 0.6
+    # Depth below threshold over which the clutch slips instead of cutting
+    # the drive outright: 0 = on/off cut, 0.2 = progressive launch.
+    slip: float = 0.0
     button: tuple[str, ...] = ()
     # Shifter-mounted / wheel buttons that count as "clutch in" too.
     keys: frozenset[Key] = frozenset()
@@ -408,6 +411,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         pedal=clutch_pedal,
         mode=clutch_mode,
         threshold=cl.number("threshold", 0.6, 0.05, 1.0),
+        slip=cl.number("slip", 0.0, 0.0, 1.0),
         button=clutch_button,
         keys=frozenset(parse_key(k, "clutch.keys") for k in clutch_keys_raw),
     )
@@ -488,6 +492,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
             neutral_cuts_throttle=beh.bool("neutral_cuts_throttle", False),
             clutch_cuts_throttle=beh.bool("clutch_cuts_throttle", False),
             gear_throttle=_gear_throttle(beh),
+            engine_brake=beh.number("engine_brake", 0.0, 0.0, 0.5),
             brake_tap_ms=beh.integer("brake_tap_ms", 120, 10, 2000),
             brake_tap_strength=beh.number("brake_tap_strength", 0.35, 0.01, 1.0),
             tap_ms=beh.integer("tap_ms", 80, 10, 2000),
@@ -531,6 +536,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
             friction=fe.number("friction", defaults.friction, 0.0, 1.0),
             vibration_from_rumble=fe.number("vibration_from_rumble", defaults.vibration_from_rumble, 0.0, 1.0),
             vibration_hz=fe.number("vibration_hz", defaults.vibration_hz, 1.0, 200.0),
+            weight_from_load=fe.number("weight_from_load", defaults.weight_from_load, 0.0, 1.0),
             constant_invert=fe.bool("constant_invert", defaults.constant_invert),
             update_ms=fe.integer("update_ms", defaults.update_ms, 2, 100),
             deadband=fe.number("deadband", defaults.deadband, 0.0, 0.2),

@@ -232,6 +232,40 @@ class ShifterPipelineTests(unittest.TestCase):
         t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
         self.assertEqual(t.frame(0.0).rt, 255)          # 2nd unlocks the rest
 
+    def test_clutch_slip_eases_drive_in(self):
+        cfg = {"clutch": {**BASE["clutch"], "threshold": 0.6, "slip": 0.2},
+               "shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "clutch_cuts_throttle": True}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # into 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored
+        self.assertEqual(t.frame(0.0).rt, 0)            # fully disengaged
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 127, 0.0)  # pedal half out: slipping
+        rt = t.frame(0.0).rt
+        self.assertGreater(rt, 0)                       # partial drive
+        self.assertLess(rt, 255)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)  # released: full drive
+        self.assertEqual(t.frame(0.0).rt, 255)
+
+    def test_engine_brake_drags_less_in_higher_gears(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "engine_brake": 0.2}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 255, 0.0)  # throttle released
+        lt1 = t.frame(0.0).lt
+        self.assertAlmostEqual(lt1, 51, delta=2)        # 0.2 in 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        lt2 = t.frame(0.0).lt
+        self.assertGreater(lt2, 0)
+        self.assertLess(lt2, lt1)                       # 2nd drags less
+
 
 GATE3 = 0x12E
 PADDLE_UP, PADDLE_DOWN = codes.BTN_TOP2, codes.BTN_PINKIE
