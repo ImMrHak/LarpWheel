@@ -21,8 +21,8 @@ Free and open source. Runs on your own Linux PC.
 
 ## What is LarpWheel?
 
-LarpWheel lets you drive **GTA 6 running under [larp](https://larpcity.xyz)/VODKA on Linux** with a real
-steering wheel: a Logitech G29 with its pedals and H-pattern shifter. The game only understands gamepads,
+LarpWheel lets you drive **games running under [larp](https://larpcity.xyz)/VODKA on Linux — such as GTA VI —**
+with a real steering wheel: a Logitech G29 with its pedals and H-pattern shifter. The game only understands gamepads,
 so LarpWheel turns your wheel into a virtual Xbox 360 controller, runs a clutch-gated manual gearbox on
 top and drives a weighted force-feedback model on the rim.
 

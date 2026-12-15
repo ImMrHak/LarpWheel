@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "larpwheel"
 version = "1.1.0"
-description = "Steering wheel -> virtual Xbox 360 pad bridge (evdev/uinput) for GTA 6 under larp/VODKA on Linux: G29 force feedback, H-pattern + clutch manual, live GTK 4 settings menu"
+description = "Steering wheel -> virtual Xbox 360 pad bridge (evdev/uinput) for games running under larp/VODKA on Linux (e.g. GTA VI): G29 force feedback, H-pattern + clutch manual, live GTK 4 settings menu"
 keywords = ["steering-wheel", "racing-wheel", "g29", "force-feedback", "xinput", "uinput", "evdev", "wine", "proton", "larp", "gta6"]
 readme = "README.md"
 requires-python = ">=3.11"
