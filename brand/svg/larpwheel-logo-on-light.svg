@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="640" height="160" role="img" aria-label="LarpWheel">
+  <g fill="none" stroke="#2563eb" stroke-width="7" stroke-linecap="round">
+    <circle cx="80" cy="80" r="46"/>
+    <circle cx="80" cy="80" r="12"/>
+    <path d="M 44 62 L 73 76 M 116 62 L 87 76 M 80 92 L 80 124"/>
+  </g>
+  <text x="152" y="98" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="66" font-weight="800" fill="#111827">Larp<tspan fill="#2563eb">Wheel</tspan></text>
+</svg>

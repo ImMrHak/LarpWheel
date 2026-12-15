@@ -1,23 +1,60 @@
-# LarpWheel
+<div align="center">
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey.svg)](#setup-linux)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/svg/larpwheel-logo-on-dark.svg">
+  <img src="brand/svg/larpwheel-logo-on-light.svg" alt="LarpWheel" width="300">
+</picture>
 
-**Steering wheel → virtual Xbox 360 pad bridge for GTA 6 running under
-[larp](https://larpcity.xyz)/VODKA on Linux** — with weighted force
-feedback for the G29, a clutch-gated H-pattern manual gearbox, and a live
-GTK 4 settings menu you can tune while driving.
+### Your steering wheel, H-shifter and clutch — as an Xbox controller, with force feedback.
 
-Your wheel's steering turns the left stick, the throttle pedal pulls RT and
-the brake pulls LT. The H-pattern shifter and clutch pedal drive a
-**simulated** manual gearbox (the game only has an automatic box and takes
-no shift input — see [Transmission](#transmission-read-this)). On a G29 the
-rim gets a synthesized, weighted force feedback (see
-[Force feedback](#force-feedback)): self-centring, damping, engine-braking
-drag and game rumble as vibration. The game itself only ever sees an
-ordinary Xbox controller.
+Free and open source. Runs on your own Linux PC.
+
+[![Latest release](https://img.shields.io/github/v/release/ImMrHak/LarpWheel?label=release&color=2563eb)](https://github.com/ImMrHak/LarpWheel/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Linux](https://img.shields.io/badge/Linux-evdev%20%7C%20uinput-111827?logo=linux&logoColor=white)](#requirements)
+[![Windows](https://img.shields.io/badge/Windows-in%20progress-0078D6?logo=windows&logoColor=white)](#compatibility)
+
+**[Download](https://github.com/ImMrHak/LarpWheel/releases/latest)** · **[Quick start](#quick-start)** · **[Feel & tuning](#feel-weighted-not-loose)** · **[Transmission](#transmission-read-this)** · **[Force feedback](#force-feedback)** · **[Support](#support)**
+
+</div>
+
+## What is LarpWheel?
+
+LarpWheel lets you drive **GTA 6 running under [larp](https://larpcity.xyz)/VODKA on Linux** with a real
+steering wheel: a Logitech G29 with its pedals and H-pattern shifter. The game only understands gamepads,
+so LarpWheel turns your wheel into a virtual Xbox 360 controller, runs a clutch-gated manual gearbox on
+top and drives a weighted force-feedback model on the rim.
+
+The game never sees anything other than an ordinary Xbox controller.
+
+```
+gear  3 (sim) | steer  +42.5° -> +0.24 | thr 0.61 | brk 0.00 | clutch 0.00 out | shifts 12 | ffb -0.18
+```
+
+## Features
+
+|  |  |
+|---|---|
+| 🎡 **Any evdev wheel** | Logitech G29/G920/G923/G27, Thrustmaster, Fanatec, Moza or a generic wheel: steering, throttle, brake and clutch pedals. |
+| 🕹️ **Virtual Xbox 360 pad** | Creates a real uinput pad (xpad's identity, `045e:028e`) that SDL, Wine and XInput pick up as an ordinary controller — no xboxdrv, no Windows-side code. |
+| 🔧 **Force feedback on a G29** | The Linux driver only exposes `FF_CONSTANT`, so LarpWheel synthesizes the feel: self-centring weight scaled by throttle/brake, damping, friction, engine braking, the game's rumble as rim vibration, and clunk / grind pulses on shifts. |
+| 🧠 **Clutch-gated manual** | H-pattern (the Driving Force Shifter lives on the wheel's own event device) and wheel paddles; shifting without the clutch grinds and stays in N; slip range for smooth launches; per-gear throttle caps; high gears stall from a standstill; reverse only through the clutch; neutral/clutch-in revs on the handbrake. |
+| 🎛️ **Live settings menu** | `larpwheel menu` (GTK 4): every feel, pedal, clutch, shifter and FFB slider applied live over a Unix socket while you drive, saved back into `wheel.toml` with its comments intact. |
+| 📝 **One documented config file** | Every key in `wheel.toml` is commented inline; unknown keys and out-of-range values are errors naming the exact key. |
+| 🪶 **Light and local** | Pure Python + `python-evdev`; no root after the one-time uinput udev rule; everything stays on your PC. |
+
+## How it works
+
+```mermaid
+flowchart LR
+    W["Wheel / pedals / H-shifter<br/>/dev/input/eventN"] --> B["LarpWheel<br/>smoothing · shifter · feel model"]
+    B --> P["Virtual Xbox 360 pad<br/>uinput 045e:028e"]
+    P --> G["Game<br/>SDL → Wine XInput → larp"]
+    G -- "rumble" --> B
+    B --> F["Wheel force<br/>FF_CONSTANT"]
+    M["larpwheel menu<br/>GTK 4"] -- "live settings<br/>Unix socket" --> B
+```
 
 ```
  wheel / pedals / shifter               larpwheel (user space)                      game
@@ -32,42 +69,40 @@ ordinary Xbox controller.
                                         larpwheel menu (GTK 4)
 ```
 
-## Features
+## Requirements
 
-- **Any evdev wheel** — Logitech G29/G920/G923/G27, Thrustmaster, Fanatec,
-  Moza, or a generic wheel: steering, throttle, brake and clutch pedals.
-- **Synthesized force feedback on a G29** (`FF_CONSTANT` only under the
-  Linux driver — no rumble natively): self-centring weight that grows with
-  throttle/brake effort, damping, friction, engine braking, the game's own
-  rumble rendered as rim vibration, and clunk / grind pulses on shifts.
-- **Clutch-gated manual**: H-pattern (Logitech Driving Force Shifter lives
-  on the wheel's own event device) and wheel paddles; shifting without the
-  clutch grinds and stays in N; clutch slip range for progressive launches;
-  `gear_throttle` caps each gear like a real engine; high gears stall from a
-  standstill; reverse only through the clutch; neutral / clutch-in revs on
-  the handbrake; shift counter in the status line.
-- **Live settings menu** (`larpwheel menu`, GTK 4): every feel, pedal,
-  clutch, shifter and FFB slider, applied live over a Unix socket while you
-  drive, saved back into `wheel.toml` with its comments intact.
-- **Single self-contained wheel.toml** — every key documented inline;
-  unknown keys and bad values are errors naming the exact key.
-- **No xboxdrv, no Windows-side code, no root after the one-time uinput
-  udev rule.**
+- **Linux** (Arch Linux tested: kernel 7.x, GNOME/Wayland) with `evdev` and `uinput`.
+- **Python 3.11+** with `python-evdev`; PyGObject **GTK 4** for the settings menu.
+- **Wine/Proton + larp/VODKA** running the game (tested with GE-Proton 11-17 via umu).
+- A supported wheel — **Logitech G29 + pedals (+ Driving Force Shifter)** is what it was built and tested
+  on; other wheels work through `larpwheel calibrate`.
+
+## Compatibility
+
+| Platform | Status | Notes |
+|---|---|---|
+| Linux | ✅ Supported | Primary target: evdev input, uinput virtual pad, evdev force feedback, GTK 4 menu. |
+| Windows | 🚧 In progress | Tracked on the [`windows-support`](https://github.com/ImMrHak/LarpWheel/tree/windows-support) branch: DirectInput wheel input, ViGEmBus virtual pad, DirectInput force feedback, Tk menu. |
 
 ## Quick start
 
-```sh
-git clone https://github.com/ImMrHak/LarpWheel.git && cd LarpWheel
-sudo install -m 0644 udev/70-larpwheel-uinput.rules /etc/udev/rules.d/
-echo uinput | sudo tee /etc/modules-load.d/uinput.conf
-sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
-./larpwheel.sh list          # should pick your wheel
-./larpwheel.sh run           # start the bridge, then launch the game
-```
+1. **Install the Python packages** — `sudo pacman -S python-evdev` (or `apt install python3-evdev`);
+   for the menu also PyGObject GTK 4 (`python3-gi`, `gir1.2-gtk-4.0`).
+2. **Give uinput access once** (needs an administrator):
 
-`python3-evdev` is needed (`sudo pacman -S python-evdev` / `apt install
-python3-evdev`); the menu needs PyGObject GTK 4 (`python3-gi`,
-`gir1.2-gtk-4.0`). Details in [Setup](#setup-linux).
+   ```sh
+   git clone https://github.com/ImMrHak/LarpWheel.git && cd LarpWheel
+   sudo install -m 0644 udev/70-larpwheel-uinput.rules /etc/udev/rules.d/
+   echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
+   ```
+
+3. **Check the wheel is seen** — `./larpwheel.sh list` should pick your wheel (e.g. `/dev/input/event24
+   'Logitech G29 Driving Force Racing Wheel'`).
+4. **Calibrate once** (optional but recommended) — `./larpwheel.sh calibrate` captures steering range,
+   pedals, shifter gates and paddles into `calibration.json`.
+5. **Start the bridge before the game** — `./larpwheel.sh run`, then launch the game.
+6. **Tune while you drive** — `./larpwheel.sh menu` opens the live settings window.
 
 ## Why a Linux bridge and not a Windows mod
 
@@ -559,3 +594,7 @@ udev/70-larpwheel-uinput.rules
 larpwheel.sh   runs /usr/bin/python3 -m larpwheel
 tests/           unittest suite
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
