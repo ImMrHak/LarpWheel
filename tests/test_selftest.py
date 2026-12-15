@@ -3,9 +3,9 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from wheelbridge.cli import main
-from wheelbridge.config import load_config
-from wheelbridge.selftest import run_selftest
+from larpwheel.cli import main
+from larpwheel.config import load_config
+from larpwheel.selftest import run_selftest
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "wheel.toml"
 

@@ -2,9 +2,9 @@ import math
 import unittest
 from unittest import mock
 
-from wheelbridge import codes
-from wheelbridge.config import FfbSettings
-from wheelbridge.ffb import (
+from larpwheel import codes
+from larpwheel.config import FfbSettings
+from larpwheel.ffb import (
     RumbleMixer,
     Strategy,
     _ioc,
@@ -131,7 +131,7 @@ class FFServerTests(unittest.TestCase):
     """UinputFFServer against a fake kernel (ioctl patched)."""
 
     def test_upload_play_erase_round_trip(self):
-        from wheelbridge.ffb import UinputFFServer
+        from larpwheel.ffb import UinputFFServer
 
         mixer = RumbleMixer(weak_weight=0.0)
         server = UinputFFServer(uinput_fd=99, mixer=mixer)
@@ -148,7 +148,7 @@ class FFServerTests(unittest.TestCase):
                 struct.effect_id = 3
             return 0
 
-        with mock.patch("wheelbridge.ffb.fcntl.ioctl", side_effect=fake_ioctl):
+        with mock.patch("larpwheel.ffb.fcntl.ioctl", side_effect=fake_ioctl):
             server.handle(codes.EV_UINPUT, codes.UI_FF_UPLOAD, 7, now=0.0)
             server.handle(codes.EV_FF, 3, 1, now=0.0)
             self.assertEqual(mixer.level(1.0), 1.0)
@@ -187,7 +187,7 @@ class FakeWheel:
 @unittest.skipUnless(HAVE_EVDEV, "python-evdev not installed")
 class WheelOutputTests(unittest.TestCase):
     def test_lg4ff_gets_autocenter_but_no_rumble(self):
-        from wheelbridge.ffb import WheelForceOutput
+        from larpwheel.ffb import WheelForceOutput
 
         wheel = FakeWheel({codes.FF_CONSTANT, codes.FF_AUTOCENTER, codes.FF_GAIN})
         out = WheelForceOutput(wheel, FfbSettings(autocenter=0.5))
@@ -197,7 +197,7 @@ class WheelOutputTests(unittest.TestCase):
         self.assertIn("no rumble-like effect", out.describe())
 
     def test_periodic_render_rate_limit_and_stop(self):
-        from wheelbridge.ffb import WheelForceOutput
+        from larpwheel.ffb import WheelForceOutput
 
         wheel = FakeWheel({codes.FF_PERIODIC, codes.FF_SINE})
         out = WheelForceOutput(wheel, FfbSettings(rumble_scale=1.0, min_update_ms=20, autocenter=-1))
@@ -218,14 +218,14 @@ class WheelOutputTests(unittest.TestCase):
         self.assertEqual(wheel.erased, [5])
 
     def test_no_ff_interface(self):
-        from wheelbridge.ffb import WheelForceOutput
+        from larpwheel.ffb import WheelForceOutput
 
         out = WheelForceOutput(FakeWheel(set()), FfbSettings())
         self.assertIn("no evdev force feedback", out.describe())
 
     def _g29(self, **feel):
-        from wheelbridge.ffb import WheelForceOutput
-        from wheelbridge.ffb_model import FeelSettings
+        from larpwheel.ffb import WheelForceOutput
+        from larpwheel.ffb_model import FeelSettings
 
         wheel = FakeWheel({codes.FF_CONSTANT, codes.FF_AUTOCENTER, codes.FF_GAIN})
         base = dict(self_center=0.5, damping=0.0, friction=0.0, vibration_from_rumble=0.5, update_ms=10, deadband=0.01)
@@ -304,7 +304,7 @@ class WheelOutputTests(unittest.TestCase):
         self.assertEqual(wheel.uploads[-1].id, -1)  # a fresh effect after the stop
 
     def test_write_errors_are_contained(self):
-        from wheelbridge.ffb import WheelForceOutput
+        from larpwheel.ffb import WheelForceOutput
 
         wheel = FakeWheel({codes.FF_RUMBLE, codes.FF_AUTOCENTER})
         wheel.write = mock.Mock(side_effect=OSError(5, "EIO"))

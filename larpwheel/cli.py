@@ -29,7 +29,7 @@ def _need_evdev() -> None:
         raise SystemExit(
             f"python-evdev is not importable from {sys.executable}.\n"
             "On Arch: `sudo pacman -S python-evdev`, then run with /usr/bin/python3 "
-            "(./wheelbridge.sh does this for you)."
+            "(./larpwheel.sh does this for you)."
         ) from None
 
 
@@ -85,7 +85,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         # changes exactly as this file was validated.
         return Bridge(config, wait_for_wheel=not args.no_wait, raw_data=data).run()
     except UinputUnavailable as exc:
-        logging.getLogger("wheelbridge").error("%s", exc)
+        logging.getLogger("larpwheel").error("%s", exc)
         return 3
 
 
@@ -118,7 +118,7 @@ def cmd_menu(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="wheelbridge",
+        prog="larpwheel",
         description="Steering wheel -> virtual Xbox 360 pad bridge for games under Wine/larp.",
     )
     parser.add_argument("-c", "--config", type=Path, default=DEFAULT_CONFIG, help=f"config file (default {DEFAULT_CONFIG})")

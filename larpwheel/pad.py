@@ -33,13 +33,13 @@ BUTTON_CODES: dict[str, int] = {
     "R3": codes.BTN_THUMBR,
 }
 
-PHYS = "wheelbridge/virtual-x360"
+PHYS = "larpwheel/virtual-x360"
 
 UDEV_HELP = """\
 /dev/uinput is not writable by this user, so the virtual Xbox pad can't be created.
-One-time fix (run by an administrator, from the wheelbridge directory; see README "uinput access"):
+One-time fix (run by an administrator, from the larpwheel directory; see README "uinput access"):
 
-  sudo install -m 0644 udev/70-wheelbridge-uinput.rules /etc/udev/rules.d/
+  sudo install -m 0644 udev/70-larpwheel-uinput.rules /etc/udev/rules.d/
   echo uinput | sudo tee /etc/modules-load.d/uinput.conf
   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
 

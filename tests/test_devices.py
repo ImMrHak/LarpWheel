@@ -1,8 +1,8 @@
 import unittest
 
-from wheelbridge import codes
-from wheelbridge.config import DeviceSettings, ExtraDevice
-from wheelbridge.devices import (
+from larpwheel import codes
+from larpwheel.config import DeviceSettings, ExtraDevice
+from larpwheel.devices import (
     DeviceRecord,
     known_wheel_for,
     looks_like_wheel,
@@ -24,7 +24,7 @@ X360 = DeviceRecord("/dev/input/event21", "Microsoft X-Box 360 pad", 0x045E, 0x0
                     abs_axes={codes.ABS_X: (-32768, 32767), codes.ABS_Y: (-32768, 32767), codes.ABS_Z: (0, 255)},
                     keys=frozenset({codes.BTN_A, codes.BTN_B}))
 OWN_PAD = DeviceRecord("/dev/input/event22", "Microsoft X-Box 360 pad", 0x045E, 0x028E,
-                       phys="wheelbridge/virtual-x360", abs_axes=X360.abs_axes, keys=X360.keys)
+                       phys="larpwheel/virtual-x360", abs_axes=X360.abs_axes, keys=X360.keys)
 GENERIC = DeviceRecord("/dev/input/event23", "Some Racing Wheel", 0x1234, 0x5678,
                        abs_axes={codes.ABS_X: (0, 4095), codes.ABS_Y: (0, 255), codes.ABS_Z: (0, 255)},
                        keys=JOY_BUTTONS)

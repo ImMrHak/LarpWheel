@@ -1,4 +1,4 @@
-"""``wheelbridge calibrate``: interactive range and control discovery.
+"""``larpwheel calibrate``: interactive range and control discovery.
 
 Each step asks for one physical action and watches *every* axis and button.
 The control that moved the most is the one being calibrated. You don't need
@@ -187,7 +187,7 @@ def run_calibration(config: BridgeConfig, devices: dict[str, Any], gears: int | 
     capture, _ = session.step("Turn the wheel slowly to FULL LEFT lock, then FULL RIGHT lock.")
     steer = pick_moving_axis(capture, baseline, session.axis_ranges)
     if steer is None:
-        raise SystemExit("no axis moved far enough; is this the right device? (try `wheelbridge list`)")
+        raise SystemExit("no axis moved far enough; is this the right device? (try `larpwheel list`)")
     _c, _ = session.step("Return the wheel to centre and let go.")
     centre = session.current()[0][steer]
     rng = steering_range(capture, steer, centre)

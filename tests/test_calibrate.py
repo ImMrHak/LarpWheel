@@ -1,7 +1,7 @@
 import unittest
 
-from wheelbridge import codes
-from wheelbridge.calibrate import (
+from larpwheel import codes
+from larpwheel.calibrate import (
     PhaseCapture,
     centre_warning,
     first_pressed_key,
@@ -10,7 +10,7 @@ from wheelbridge.calibrate import (
     pick_moving_axis,
     steering_range,
 )
-from wheelbridge.mapping import CenteredRange, PedalRange
+from larpwheel.mapping import CenteredRange, PedalRange
 
 W = "wheel"
 X, Y, Z, RZ, HAT = (W, codes.ABS_X), (W, codes.ABS_Y), (W, codes.ABS_Z), (W, codes.ABS_RZ), (W, codes.ABS_HAT0X)

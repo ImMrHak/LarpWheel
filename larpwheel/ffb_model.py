@@ -1,7 +1,7 @@
 """Synthesized force feedback for wheels that only take a constant force.
 
 Why this exists. The game sends nothing but two rumble motor levels (see
-:mod:`wheelbridge.ffb`). Logitech's lg4ff driver (G29, G27, DFGT) cannot play
+:mod:`larpwheel.ffb`). Logitech's lg4ff driver (G29, G27, DFGT) cannot play
 rumble at all: it exposes ``FF_CONSTANT``, ``FF_GAIN`` and ``FF_AUTOCENTER``
 only. Without help the rim is a loose, weightless potentiometer. That is
 what "it's loose, not like a racing game" means.

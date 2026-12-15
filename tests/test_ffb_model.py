@@ -2,7 +2,7 @@
 
 import unittest
 
-from wheelbridge.ffb_model import (
+from larpwheel.ffb_model import (
     DAMPING_FULL_SPEED,
     DIRECTION_POSITIVE_X,
     LEVEL_MAX,

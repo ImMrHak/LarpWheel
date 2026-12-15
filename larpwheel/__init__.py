@@ -1,4 +1,4 @@
-"""wheelbridge: a Linux steering wheel -> virtual Xbox 360 pad bridge.
+"""larpwheel: a Linux steering wheel -> virtual Xbox 360 pad bridge.
 
 Pure mapping core (``mapping``, ``shifter``, ``translator``, ``config``,
 ``codes``) plus hardware adapters (``devices``, ``pad``, ``ffb``, ``bridge``,

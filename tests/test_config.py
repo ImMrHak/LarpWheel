@@ -5,8 +5,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from wheelbridge import codes
-from wheelbridge.config import (
+from larpwheel import codes
+from larpwheel.config import (
     ConfigError,
     apply_calibration,
     format_key,
@@ -16,7 +16,7 @@ from wheelbridge.config import (
     parse_key,
     save_calibration,
 )
-from wheelbridge.shifter import REVERSE, ShifterMode, ShiftKind
+from larpwheel.shifter import REVERSE, ShifterMode, ShiftKind
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "wheel.toml"
 

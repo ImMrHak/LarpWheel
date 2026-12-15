@@ -2,9 +2,9 @@ import os
 import tempfile
 import unittest
 
-from wheelbridge import codes
-from wheelbridge.mapping import PadState
-from wheelbridge.pad import BUTTON_CODES, PadEmitter, UinputUnavailable, check_uinput_access
+from larpwheel import codes
+from larpwheel.mapping import PadState
+from larpwheel.pad import BUTTON_CODES, PadEmitter, UinputUnavailable, check_uinput_access
 
 try:
     import evdev  # noqa: F401
@@ -68,7 +68,7 @@ class IdentityTests(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_EVDEV, "python-evdev not installed")
     def test_capabilities_shape(self):
-        from wheelbridge.pad import capabilities
+        from larpwheel.pad import capabilities
 
         caps = capabilities()
         axes = {code: info for code, info in caps[codes.EV_ABS]}
@@ -83,7 +83,7 @@ class AccessTests(unittest.TestCase):
         with self.assertRaises(UinputUnavailable) as ctx:
             check_uinput_access("/nonexistent/uinput")
         self.assertIn("modprobe uinput", str(ctx.exception))
-        self.assertIn("70-wheelbridge-uinput.rules", str(ctx.exception))
+        self.assertIn("70-larpwheel-uinput.rules", str(ctx.exception))
 
     @unittest.skipIf(os.geteuid() == 0, "root can open anything")
     def test_unwritable_node_explains_udev(self):
@@ -91,7 +91,7 @@ class AccessTests(unittest.TestCase):
             os.chmod(handle.name, 0o400)
             with self.assertRaises(UinputUnavailable) as ctx:
                 check_uinput_access(handle.name)
-            self.assertIn("70-wheelbridge-uinput.rules", str(ctx.exception))
+            self.assertIn("70-larpwheel-uinput.rules", str(ctx.exception))
             self.assertIn("uaccess", str(ctx.exception))
 
 

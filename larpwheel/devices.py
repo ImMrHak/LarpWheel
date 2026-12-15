@@ -3,7 +3,7 @@
 Detection order: explicit ``device.path`` > ``device.vid_pid`` >
 ``device.name`` > the known-wheel table > a generic heuristic (a joystick-
 class device with a wide ABS_X plus at least two more absolute axes). Our own
-virtual pad (phys ``wheelbridge/...``) is always skipped, or the bridge would
+virtual pad (phys ``larpwheel/...``) is always skipped, or the bridge would
 find itself on restart.
 
 ``rotation_deg`` in the table is the factory lock-to-lock range; if you change
@@ -82,7 +82,7 @@ def known_wheel_for(record: DeviceRecord) -> KnownWheel | None:
 
 
 def is_own_virtual_pad(record: DeviceRecord) -> bool:
-    return record.phys.startswith("wheelbridge")
+    return record.phys.startswith("larpwheel")
 
 
 def looks_like_wheel(record: DeviceRecord) -> bool:

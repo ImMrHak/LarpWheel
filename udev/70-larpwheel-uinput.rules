@@ -1,4 +1,4 @@
-# Lets wheelbridge create its virtual Xbox 360 pad. Install to /etc/udev/rules.d/.
+# Lets larpwheel create its virtual Xbox 360 pad. Install to /etc/udev/rules.d/.
 # TAG+="uaccess" grants the logged-in desktop user (systemd-logind ACL, no
 # re-login needed); GROUP="wheel" + MODE="0660" is a fallback for that group.
 # Anyone who can open /dev/uinput can inject keyboard/mouse input into the

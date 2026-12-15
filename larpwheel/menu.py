@@ -1,8 +1,8 @@
-"""``wheelbridge menu``: a settings window for feel, pedals, shifter and FFB.
+"""``larpwheel menu``: a settings window for feel, pedals, shifter and FFB.
 
 Two halves. :class:`MenuModel` is plain Python: it loads wheel.toml, talks
 to the running bridge over the control socket, works out what changed, and
-saves with comments intact (:mod:`wheelbridge.tomledit`). The tests drive
+saves with comments intact (:mod:`larpwheel.tomledit`). The tests drive
 it with no display. :func:`run_menu` is the GTK 4 view on top (libadwaita
 when it is installed, plain GTK otherwise). ``gi`` is imported only inside
 it, so the CLI and the tests never need PyGObject or a display.
@@ -207,7 +207,7 @@ def run_menu(config_path: Path) -> int:
         return 2
 
     app_class = Adw.Application if Adw else Gtk.Application
-    app = app_class(application_id="io.github.wheelbridge.Menu")
+    app = app_class(application_id="io.github.larpwheel.Menu")
     view = _MenuView(model, Gtk, GLib, Adw)
     app.connect("activate", view.build)
     return app.run([])
@@ -228,7 +228,7 @@ class _MenuView:
     def build(self, app) -> None:
         Gtk, Adw = self.Gtk, self.Adw
         window_class = Adw.ApplicationWindow if Adw else Gtk.ApplicationWindow
-        self.window = window_class(application=app, title="wheelbridge settings")
+        self.window = window_class(application=app, title="larpwheel settings")
         self.window.set_default_size(760, 820)
         header, body = self.build_widgets()
         if Adw:

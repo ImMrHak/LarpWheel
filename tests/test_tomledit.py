@@ -2,9 +2,9 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from wheelbridge.control import SETTINGS, effective_values
-from wheelbridge.config import parse_config
-from wheelbridge.tomledit import format_value, set_values
+from larpwheel.control import SETTINGS, effective_values
+from larpwheel.config import parse_config
+from larpwheel.tomledit import format_value, set_values
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "wheel.toml"
 

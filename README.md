@@ -1,15 +1,26 @@
-# wheelbridge: steering wheel → virtual Xbox 360 pad for the game under larp
+# LarpWheel
+
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey.svg)](#setup-linux)
+
+**Steering wheel → virtual Xbox 360 pad bridge for GTA 6 running under
+[larp](https://larpcity.xyz)/VODKA on Linux** — with weighted force
+feedback for the G29, a clutch-gated H-pattern manual gearbox, and a live
+GTK 4 settings menu you can tune while driving.
 
 Your wheel's steering turns the left stick, the throttle pedal pulls RT and
-the brake pulls LT. Buttons on the rim fire the handbrake, horn and
-look-behind. The H-pattern shifter and clutch run a **simulated** manual
-gearbox (see [Transmission](#transmission-read-this)). On a G29 the rim gets
-a synthesized, weighted force feedback (see [Force feedback](#force-feedback)).
-`wheelbridge menu` tunes all of it live while you drive. The game itself only
-ever sees an ordinary Xbox controller.
+the brake pulls LT. The H-pattern shifter and clutch pedal drive a
+**simulated** manual gearbox (the game only has an automatic box and takes
+no shift input — see [Transmission](#transmission-read-this)). On a G29 the
+rim gets a synthesized, weighted force feedback (see
+[Force feedback](#force-feedback)): self-centring, damping, engine-braking
+drag and game rumble as vibration. The game itself only ever sees an
+ordinary Xbox controller.
 
 ```
- wheel / pedals / shifter               wheelbridge (user space)                      game
+ wheel / pedals / shifter               larpwheel (user space)                      game
  ─────────────────────────   evdev   ───────────────────────────────   uinput   ─────────────────────
  /dev/input/eventN  ───────────────▶  smoothing · curve · pedal windows ───────▶  "Microsoft X-Box 360
  (grabbed: nobody else reads it)       simulated shifter · button map             pad" 045e:028e
@@ -18,8 +29,45 @@ ever sees an ordinary Xbox controller.
  (G29: one FF_CONSTANT force:          (spring · damping · vibration · clunks)
   spring + damping + shake)                     ▲
                                                 │ Unix socket (JSON lines)
-                                        wheelbridge menu (GTK 4)
+                                        larpwheel menu (GTK 4)
 ```
+
+## Features
+
+- **Any evdev wheel** — Logitech G29/G920/G923/G27, Thrustmaster, Fanatec,
+  Moza, or a generic wheel: steering, throttle, brake and clutch pedals.
+- **Synthesized force feedback on a G29** (`FF_CONSTANT` only under the
+  Linux driver — no rumble natively): self-centring weight that grows with
+  throttle/brake effort, damping, friction, engine braking, the game's own
+  rumble rendered as rim vibration, and clunk / grind pulses on shifts.
+- **Clutch-gated manual**: H-pattern (Logitech Driving Force Shifter lives
+  on the wheel's own event device) and wheel paddles; shifting without the
+  clutch grinds and stays in N; clutch slip range for progressive launches;
+  `gear_throttle` caps each gear like a real engine; high gears stall from a
+  standstill; reverse only through the clutch; neutral / clutch-in revs on
+  the handbrake; shift counter in the status line.
+- **Live settings menu** (`larpwheel menu`, GTK 4): every feel, pedal,
+  clutch, shifter and FFB slider, applied live over a Unix socket while you
+  drive, saved back into `wheel.toml` with its comments intact.
+- **Single self-contained wheel.toml** — every key documented inline;
+  unknown keys and bad values are errors naming the exact key.
+- **No xboxdrv, no Windows-side code, no root after the one-time uinput
+  udev rule.**
+
+## Quick start
+
+```sh
+git clone https://github.com/ImMrHak/LarpWheel.git && cd LarpWheel
+sudo install -m 0644 udev/70-larpwheel-uinput.rules /etc/udev/rules.d/
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
+./larpwheel.sh list          # should pick your wheel
+./larpwheel.sh run           # start the bridge, then launch the game
+```
+
+`python3-evdev` is needed (`sudo pacman -S python-evdev` / `apt install
+python3-evdev`); the menu needs PyGObject GTK 4 (`python3-gi`,
+`gir1.2-gtk-4.0`). Details in [Setup](#setup-linux).
 
 ## Why a Linux bridge and not a Windows mod
 
@@ -49,14 +97,14 @@ product `028e`, name `Microsoft X-Box 360 pad`, xpad's axes, button order and
 FF_RUMBLE). SDL inside Proton maps that to its built-in Xbox 360 layout, and
 Wine exposes it as an XInput pad. No `xboxdrv`, no Windows-side code.
 
-## Setup (Arch Linux)
+## Setup (Linux)
 
 ### 1. python-evdev
 
 Already present here (`/usr/bin/python3`, evdev 2.0). On a fresh system:
 `sudo pacman -S python-evdev`. **Always use `/usr/bin/python3`.** A virtualenv
 `python3` earlier on `PATH` won't see the system package.
-`./wheelbridge.sh` does this for you.
+`./larpwheel.sh` does this for you.
 
 ### 2. uinput access (one-time, needs an administrator)
 
@@ -65,7 +113,7 @@ create its pad yet. The shipped rule grants the active desktop user access
 through systemd's `uaccess` ACL:
 
 ```sh
-sudo install -m 0644 udev/70-wheelbridge-uinput.rules /etc/udev/rules.d/
+sudo install -m 0644 udev/70-larpwheel-uinput.rules /etc/udev/rules.d/
 echo uinput | sudo tee /etc/modules-load.d/uinput.conf     # load the module at boot
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
 ```
@@ -91,7 +139,7 @@ Until this is done, `run` exits with code 3 and prints these exact steps.
 ### 3. Wheel permissions
 
 systemd's `uaccess` already makes joystick-class devices (wheels included)
-readable by the logged-in user. Check with `./wheelbridge.sh list`. If the
+readable by the logged-in user. Check with `./larpwheel.sh list`. If the
 wheel shows up as "permission denied", add yourself to the `input` group.
 
 ### 4. Wheel range and driver
@@ -105,12 +153,12 @@ wheel shows up as "permission denied", add yourself to the `input` group.
 ## Use
 
 ```sh
-./wheelbridge.sh list         # enumerate devices; shows which one would be used
-./wheelbridge.sh calibrate    # interactive: wheel range, pedals, optional shifter/paddles
-./wheelbridge.sh test         # hardware-free self-test (add --unit for the unit tests)
-./wheelbridge.sh              # = run: start the bridge; Ctrl+C to stop
-./wheelbridge.sh menu         # settings window (alias: settings); live while the bridge runs
-./wheelbridge.sh -c other.toml run --no-wait   # alternative config; exit if no wheel
+./larpwheel.sh list         # enumerate devices; shows which one would be used
+./larpwheel.sh calibrate    # interactive: wheel range, pedals, optional shifter/paddles
+./larpwheel.sh test         # hardware-free self-test (add --unit for the unit tests)
+./larpwheel.sh              # = run: start the bridge; Ctrl+C to stop
+./larpwheel.sh menu         # settings window (alias: settings); live while the bridge runs
+./larpwheel.sh -c other.toml run --no-wait   # alternative config; exit if no wheel
 ```
 
 Start the bridge **before** the game (or at least before larp's input
@@ -128,12 +176,12 @@ gear  3 (sim) | steer   +42.5° -> +0.38 | thr 0.61 | brk 0.00 | clutch 0.00 out
 (`ffb` is the synthesized force on the rim, -1..1, shown when that mode runs.)
 
 Shifts are logged on their own line. Set `status.file` (e.g.
-`/run/user/1000/wheelbridge.status`) to have the same line written to a file,
+`/run/user/1000/larpwheel.status`) to have the same line written to a file,
 for a waybar `custom` module that you can see while the game is fullscreen.
 
 ### Settings menu
 
-`./wheelbridge.sh menu` (or `settings`) opens a GTK 4 window (libadwaita
+`./larpwheel.sh menu` (or `settings`) opens a GTK 4 window (libadwaita
 look if `libadwaita` is installed, plain GTK otherwise) with four pages:
 **Steering**, **Pedals**, **Shifter & clutch**, **Force feedback**, plus a
 **Live status** page that shows the simulated gear and bars for what the pad
@@ -160,12 +208,12 @@ to gear 6`).
 
 Live changes go over a Unix socket the bridge serves from its own select
 loop, so it stays single-threaded and a stuck client can't stall a frame. The
-socket is `$XDG_RUNTIME_DIR/wheelbridge.sock`, mode 0600. Override it with
-`control.socket` or `$WHEELBRIDGE_SOCKET`; `control.socket = "off"` disables
+socket is `$XDG_RUNTIME_DIR/larpwheel.sock`, mode 0600. Override it with
+`control.socket` or `$LARPWHEEL_SOCKET`; `control.socket = "off"` disables
 it. The protocol is one JSON object per line, so it can be scripted:
 
 ```sh
-printf '%s\n' '{"cmd":"set","values":{"ffb.feel.damping":0.4}}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/wheelbridge.sock
+printf '%s\n' '{"cmd":"set","values":{"ffb.feel.damping":0.4}}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/larpwheel.sock
 # {"ok":true}                         or {"ok":false,"error":"ffb.feel.damping = 4 is outside 0.0..1.0"}
 # {"cmd":"get"}    -> {"ok":true,"values":{"steering.lock_deg":900.0,...}}
 # {"cmd":"status"} -> {"ok":true,"status":{"line":"gear 3 (sim) | ...","pad":{...},"ffb":{...}}}
@@ -234,7 +282,7 @@ jitter reached the stick. The defaults now address all three:
 | `steering.curve = "gamma"`, `gamma` | linear | — | 1.3–1.5 = gentler near centre |
 | `ffb.feel.weight_from_load` | 0.5 | lighter when parked | heavier under throttle/brake; 0 = one weight always |
 
-Tune it live: start the bridge, open `./wheelbridge.sh menu`, drive, change
+Tune it live: start the bridge, open `./larpwheel.sh menu`, drive, change
 one slider, **Apply live**, drive again, then **Save** what you like.
 
 Why these values. 0.18 anti-dead-zone sits just under the game's 0.24, so
@@ -332,7 +380,7 @@ level: the stronger motor wins, and the high-frequency motor is weighted by
 `FF_CONSTANT`. `ffb.autocenter` sets the wheel's hardware centring spring
 independently. FF errors are logged once and never interrupt driving.
 
-### The synthesized feel (`[ffb.feel]`, `wheelbridge/ffb_model.py`)
+### The synthesized feel (`[ffb.feel]`, `larpwheel/ffb_model.py`)
 
 A G29 under Linux can play one thing that matters here: a constant force. The
 model builds one every `update_ms` (10 ms) from what the bridge *does* know,
@@ -408,39 +456,49 @@ game's physics, which nothing outside the engine exposes.
   (0.6). Watch `clutch` in the status line, lower the threshold, or set
   `shifter.require_clutch` / `sequential_needs_clutch = false`.
 * **`menu` says "Bridge not running" while it runs**: both must use the same
-  socket. Check `control.socket` / `$WHEELBRIDGE_SOCKET` and the bridge's log
+  socket. Check `control.socket` / `$LARPWHEEL_SOCKET` and the bridge's log
   line `control socket: ...`.
 * **Pedal never reaches 100%**: lower its `saturation`. **Brake reads
   pressed at rest**: re-run `calibrate`, or set `range = [rest, full]`.
 * **Buttons do the wrong thing**: `calibrate` prints the code of each button
   you press in its last step. Put those names in `[buttons]`.
-* **Check the mapping without hardware**: `./wheelbridge.sh test`.
+* **Check the mapping without hardware**: `./larpwheel.sh test`.
 
 ### Run at login (optional)
 
-`~/.config/systemd/user/wheelbridge.service`:
+`~/.config/systemd/user/larpwheel.service`:
 
 ```ini
 [Unit]
 Description=Steering wheel to Xbox pad bridge
 
 [Service]
-ExecStart=/path/to/wheel-mod/wheelbridge.sh run
+ExecStart=/path/to/wheel-mod/larpwheel.sh run
 Restart=on-failure
 
 [Install]
 WantedBy=default.target
 ```
 
-`systemctl --user enable --now wheelbridge`. With no TTY the status line is
+`systemctl --user enable --now larpwheel`. With no TTY the status line is
 off; use `status.file` instead.
+
+## Support
+
+LarpWheel is free and MIT-licensed. If it makes your driving nights better,
+you can help keep it going — a coffee, a bug report, or a PR all count.
+
+- **Ko-fi:** [ADD YOUR KO-FI LINK HERE]  <!-- replace with https://ko-fi.com/<name> -->
+- **GitHub Sponsors:** use the "Sponsor" button in the repo header  <!-- set `github:` username in .github/FUNDING.yml -->
+- **Reports and ideas:** open an [issue](../../issues) — wheel model, game
+  log lines and the relevant `wheel.toml` section help a lot.
 
 ## Tests
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -t .     # 245 tests, no hardware, ~0.3 s
 /usr/bin/python3 -m pytest                               # same tests, if pytest is installed
-./wheelbridge.sh test --unit                             # self-test + unit tests
+./larpwheel.sh test --unit                             # self-test + unit tests
 ```
 
 The unit tests cover the curve, dead-zone, anti-dead-zone and wire-unit math;
@@ -478,7 +536,7 @@ best-known layout; `calibrate` replaces them with measured values.
 ## Layout
 
 ```
-wheelbridge/
+larpwheel/
   codes.py       evdev constants without needing evdev
   mapping.py     pure math: ranges, curves, dead zones, wire units, pad targets
   shifter.py     simulated H-pattern / sequential gearbox, shift actions
@@ -496,7 +554,7 @@ wheelbridge/
   selftest.py    `test` command
   cli.py         argument parsing
 wheel.toml       config template (G29: weighted feel, manual with clutch; every key commented)
-udev/70-wheelbridge-uinput.rules
-wheelbridge.sh   runs /usr/bin/python3 -m wheelbridge
+udev/70-larpwheel-uinput.rules
+larpwheel.sh   runs /usr/bin/python3 -m larpwheel
 tests/           unittest suite
 ```

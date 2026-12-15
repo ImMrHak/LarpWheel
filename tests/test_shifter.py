@@ -1,6 +1,6 @@
 import unittest
 
-from wheelbridge.shifter import (
+from larpwheel.shifter import (
     NEUTRAL,
     REVERSE,
     Action,

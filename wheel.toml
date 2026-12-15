@@ -1,14 +1,14 @@
-# wheelbridge configuration. Every key is optional; unknown keys are errors.
+# larpwheel configuration. Every key is optional; unknown keys are errors.
 #
 # Event codes: evdev names ("ABS_X", "BTN_TRIGGER", "BTN_TRIGGER_HAPPY3"),
 # "BTN_JOY<n>" for joystick button n (0x120 + n; 12..14 have no kernel name),
 # or numbers ("0x12c"). Prefix with a role ("pedals:ABS_Y") to read a
-# [[device.extra]] device. `wheelbridge calibrate` discovers axes, ranges and
+# [[device.extra]] device. `larpwheel calibrate` discovers axes, ranges and
 # shifter codes for you and stores them in calibration.json, which overrides
 # the matching values below.
 #
 # The axis / button codes below are the best-known layout of a Logitech G29
-# (PS mode, hid-logitech driver). Other wheels: run `wheelbridge calibrate`.
+# (PS mode, hid-logitech driver). Other wheels: run `larpwheel calibrate`.
 
 [device]
 # Leave all three empty to auto-detect from the known-wheel table
@@ -234,9 +234,9 @@ version = "0110"
 
 [status]
 interval_ms = 100           # terminal status line refresh; 0 disables it
-file = ""                   # e.g. "/run/user/1000/wheelbridge.status" for waybar
+file = ""                   # e.g. "/run/user/1000/larpwheel.status" for waybar
 
 [control]
-# Unix socket `wheelbridge menu` uses to change settings while you drive.
-# "" = $WHEELBRIDGE_SOCKET or $XDG_RUNTIME_DIR/wheelbridge.sock; "off" = none.
+# Unix socket `larpwheel menu` uses to change settings while you drive.
+# "" = $LARPWHEEL_SOCKET or $XDG_RUNTIME_DIR/larpwheel.sock; "off" = none.
 socket = ""

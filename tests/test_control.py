@@ -9,9 +9,9 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from wheelbridge import codes
-from wheelbridge.config import ConfigError, parse_config
-from wheelbridge.control import (
+from larpwheel import codes
+from larpwheel.config import ConfigError, parse_config
+from larpwheel.control import (
     MAX_LINE,
     SETTINGS,
     SETTINGS_BY_KEY,
@@ -255,11 +255,11 @@ class SocketLifecycleTests(unittest.TestCase):
             request(None, {"cmd": "get"})
 
     def test_socket_path_resolution(self):
-        self.assertEqual(resolve_socket_path("", {"XDG_RUNTIME_DIR": "/run/user/1000"}), Path("/run/user/1000/wheelbridge.sock"))
+        self.assertEqual(resolve_socket_path("", {"XDG_RUNTIME_DIR": "/run/user/1000"}), Path("/run/user/1000/larpwheel.sock"))
         self.assertEqual(resolve_socket_path("/tmp/x.sock", {"XDG_RUNTIME_DIR": "/run/user/1000"}), Path("/tmp/x.sock"))
-        self.assertEqual(resolve_socket_path("/tmp/x.sock", {"WHEELBRIDGE_SOCKET": "/tmp/y.sock"}), Path("/tmp/y.sock"))
+        self.assertEqual(resolve_socket_path("/tmp/x.sock", {"LARPWHEEL_SOCKET": "/tmp/y.sock"}), Path("/tmp/y.sock"))
         self.assertIsNone(resolve_socket_path("off", {}))
-        self.assertTrue(str(resolve_socket_path("", {})).startswith("/tmp/wheelbridge-"))
+        self.assertTrue(str(resolve_socket_path("", {})).startswith("/tmp/larpwheel-"))
 
 
 class BridgeApplyTests(unittest.TestCase):
@@ -267,8 +267,8 @@ class BridgeApplyTests(unittest.TestCase):
     a fake wheel: the part of the control path that touches running state."""
 
     def make_bridge(self, data=None, ffb_caps=(codes.FF_CONSTANT, codes.FF_AUTOCENTER, codes.FF_GAIN)):
-        from wheelbridge.bridge import Bridge
-        from wheelbridge.translator import Translator, resolve_axes
+        from larpwheel.bridge import Bridge
+        from larpwheel.translator import Translator, resolve_axes
 
         data = data or {**template_data(), "steering": {**template_data()["steering"], "range": [0, 32768, 65535]}}
         config = parse_config(data)
@@ -277,7 +277,7 @@ class BridgeApplyTests(unittest.TestCase):
         bridge._translator.feed("wheel", codes.EV_ABS, codes.ABS_X, 40000, 0.0)
         try:
             from tests.test_ffb import FakeWheel
-            from wheelbridge.ffb import WheelForceOutput
+            from larpwheel.ffb import WheelForceOutput
 
             import evdev  # noqa: F401
             self.wheel = FakeWheel(set(ffb_caps))
@@ -325,7 +325,7 @@ class BridgeApplyTests(unittest.TestCase):
         self.assertEqual(bridge.config.steering.smoothing_ms, 20)
 
     def test_without_raw_data_live_changes_are_refused(self):
-        from wheelbridge.bridge import Bridge
+        from larpwheel.bridge import Bridge
 
         bridge = Bridge(parse_config({}))
         with self.assertRaises(ConfigError):
@@ -334,7 +334,7 @@ class BridgeApplyTests(unittest.TestCase):
     def test_enabling_ffb_needs_a_restart_if_it_started_off(self):
         data = template_data()
         data["ffb"] = {**data["ffb"], "enabled": False}
-        from wheelbridge.bridge import Bridge
+        from larpwheel.bridge import Bridge
 
         bridge = Bridge(parse_config(data), raw_data=data)
         with self.assertRaises(ConfigError) as ctx:

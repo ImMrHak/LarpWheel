@@ -1,6 +1,6 @@
 import unittest
 
-from wheelbridge.mapping import (
+from larpwheel.mapping import (
     STICK_MAX,
     STICK_MIN,
     CenteredRange,
@@ -204,14 +204,14 @@ class TargetTests(unittest.TestCase):
 
 class LowPassTests(unittest.TestCase):
     def test_zero_tau_passes_through(self):
-        from wheelbridge.mapping import LowPass
+        from larpwheel.mapping import LowPass
 
         lp = LowPass(0.0)
         for i, value in enumerate([0.0, 1.0, -0.3, 0.7]):
             self.assertEqual(lp.update(value, i * 0.001), value)
 
     def test_exact_for_any_step_size(self):
-        from wheelbridge.mapping import LowPass
+        from larpwheel.mapping import LowPass
         import math as _math
 
         coarse, fine = LowPass(10.0), LowPass(10.0)
@@ -224,7 +224,7 @@ class LowPassTests(unittest.TestCase):
         self.assertAlmostEqual(coarse.value, 1 - _math.exp(-0.8), places=9)
 
     def test_first_sample_and_reset_adopt_the_value(self):
-        from wheelbridge.mapping import LowPass
+        from larpwheel.mapping import LowPass
 
         lp = LowPass(50.0)
         self.assertEqual(lp.update(0.6, 3.0), 0.6)
@@ -232,7 +232,7 @@ class LowPassTests(unittest.TestCase):
         self.assertEqual(lp.update(-0.2, 4.0), -0.2)
 
     def test_settles_exactly(self):
-        from wheelbridge.mapping import LowPass
+        from larpwheel.mapping import LowPass
 
         lp = LowPass(5.0)
         lp.update(0.0, 0.0)

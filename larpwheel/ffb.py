@@ -17,7 +17,7 @@ and Moza's PIDFF driver do). ``FF_AUTOCENTER`` is set independently.
 
 Logitech's lg4ff (G29 / G27 / DFGT) exposes only FF_CONSTANT, FF_GAIN and
 FF_AUTOCENTER. For those wheels :data:`Strategy.CONSTANT` runs the
-synthesized feel of :mod:`wheelbridge.ffb_model`: centring spring, damping,
+synthesized feel of :mod:`larpwheel.ffb_model`: centring spring, damping,
 friction, the rumble as a vibration of the constant force, and shift clunks,
 summed into one FF_CONSTANT effect updated every ``ffb.feel.update_ms``.
 That is what makes the rim weighted instead of loose; it still is not

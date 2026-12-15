@@ -2,7 +2,7 @@
 
 Event loop: one ``select`` over the wheel (and extra devices), the virtual
 pad's uinput fd (FF requests from the game), the control socket (live
-settings from ``wheelbridge menu``) and a self-pipe that SIGINT / SIGTERM
+settings from ``larpwheel menu``) and a self-pipe that SIGINT / SIGTERM
 write to. Timers (shift pulses, steering smoothing, force-feedback ticks)
 become the select timeout, so there is no second thread and no busy loop. Signals only set a flag, so a frame is never cut in half;
 ``finally`` always centres and destroys the pad, ungrabs the wheel and stops
@@ -163,7 +163,7 @@ class Bridge:
                 devices = self._find_devices()
                 if devices is None:
                     if not self.wait_for_wheel:
-                        log.error("no wheel found; run `wheelbridge list` and set [device] in wheel.toml")
+                        log.error("no wheel found; run `larpwheel list` and set [device] in wheel.toml")
                         return 2
                     self._idle(wake_r, RESCAN_SECONDS)
                     continue
@@ -173,7 +173,7 @@ class Bridge:
                     # Range/settings that only fail against the real device
                     # (no steering axis on it, dead zone wider than the lock).
                     log.error("cannot map %s: %s", devices.match.record.path, exc)
-                    log.error("check [device] / steering.axis with `wheelbridge list`, or run `wheelbridge calibrate`")
+                    log.error("check [device] / steering.axis with `larpwheel list`, or run `larpwheel calibrate`")
                     return 2
                 except DeviceLost as exc:
                     self.status.newline()
@@ -271,7 +271,7 @@ class Bridge:
                 axes.throttle, axes.brake, axes.clutch,
             )
             if self.config.calibration_file is None or not self.config.calibration_file.exists():
-                log.info("no calibration file; ranges come from the driver (run `wheelbridge calibrate` for exact ones)")
+                log.info("no calibration file; ranges come from the driver (run `larpwheel calibrate` for exact ones)")
             translator = Translator(self.config, axes)
             now = time.monotonic()
             for role, device in devices.by_role.items():

@@ -165,8 +165,8 @@ class StatusSettings:
 
 @dataclass(frozen=True)
 class ControlSettings:
-    # Unix socket the settings menu talks to. "" = $WHEELBRIDGE_SOCKET or
-    # $XDG_RUNTIME_DIR/wheelbridge.sock; "off" = no socket.
+    # Unix socket the settings menu talks to. "" = $LARPWHEEL_SOCKET or
+    # $XDG_RUNTIME_DIR/larpwheel.sock; "off" = no socket.
     socket: str = ""
 
 

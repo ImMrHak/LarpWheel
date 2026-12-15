@@ -1,7 +1,7 @@
 """The hardware-free heart of the bridge: raw evdev events in, pad frames out.
 
 The live bridge feeds it events read from the wheel and writes each frame to
-the virtual pad; the tests and ``wheelbridge test`` feed it synthetic events
+the virtual pad; the tests and ``larpwheel test`` feed it synthetic events
 with a fake clock. Same code path, so the tests prove the real mapping.
 """
 

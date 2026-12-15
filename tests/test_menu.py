@@ -9,9 +9,9 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from wheelbridge.config import ConfigError
-from wheelbridge.control import ControlHandler, ControlServer, LiveConfig, effective_values
-from wheelbridge.menu import MenuModel, diff
+from larpwheel.config import ConfigError
+from larpwheel.control import ControlHandler, ControlServer, LiveConfig, effective_values
+from larpwheel.menu import MenuModel, diff
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "wheel.toml"
@@ -24,7 +24,7 @@ class Workspace:
         self.config = self.dir / "wheel.toml"
         self.config.write_text(TEMPLATE.read_text())
         self.socket = self.dir / "wb.sock"
-        self.env = {"WHEELBRIDGE_SOCKET": str(self.socket)}
+        self.env = {"LARPWHEEL_SOCKET": str(self.socket)}
 
     def close(self):
         self.tmp.cleanup()
@@ -167,9 +167,9 @@ class HeadlessImportTests(unittest.TestCase):
             "        if name == 'gi' or name.startswith('gi.'):\n"
             "            raise ImportError('blocked for the test')\n"
             "sys.meta_path.insert(0, Block())\n"
-            "import wheelbridge.menu, wheelbridge.cli\n"
-            "wheelbridge.cli.build_parser().parse_args(['menu'])\n"
-            "wheelbridge.cli.build_parser().parse_args(['settings'])\n"
+            "import larpwheel.menu, larpwheel.cli\n"
+            "larpwheel.cli.build_parser().parse_args(['menu'])\n"
+            "larpwheel.cli.build_parser().parse_args(['settings'])\n"
             "print('ok')\n"
         )
         result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=30)
@@ -183,7 +183,7 @@ class HeadlessImportTests(unittest.TestCase):
             "        if name == 'gi' or name.startswith('gi.'):\n"
             "            raise ImportError('blocked for the test')\n"
             "sys.meta_path.insert(0, Block())\n"
-            "from wheelbridge.menu import run_menu\n"
+            "from larpwheel.menu import run_menu\n"
             "from pathlib import Path\n"
             "sys.exit(run_menu(Path('wheel.toml')))\n"
         )
@@ -223,8 +223,8 @@ class ViewTests(unittest.TestCase):
     """Builds the widgets (never shows a window) and round-trips values."""
 
     def test_every_setting_has_a_control_that_round_trips(self):
-        from wheelbridge.control import SETTINGS
-        from wheelbridge.menu import _MenuView
+        from larpwheel.control import SETTINGS
+        from larpwheel.menu import _MenuView
 
         ws = Workspace()
         try:

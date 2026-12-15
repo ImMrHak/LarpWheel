@@ -1,4 +1,4 @@
-"""``wheelbridge test``: a hardware-free self-test.
+"""``larpwheel test``: a hardware-free self-test.
 
 Part 1 drives a fixed G29-like synthetic wheel through the real Translator
 and PadEmitter (the same objects ``run`` uses) and checks each pad value.

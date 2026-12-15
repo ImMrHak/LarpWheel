@@ -3,13 +3,14 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wheelbridge"
-version = "1.0.0"
-description = "Steering wheel -> virtual Xbox 360 pad bridge (evdev/uinput) for games under Wine/larp"
+name = "larpwheel"
+version = "1.1.0"
+description = "Steering wheel -> virtual Xbox 360 pad bridge (evdev/uinput) for GTA 6 under larp/VODKA on Linux: G29 force feedback, H-pattern + clutch manual, live GTK 4 settings menu"
+keywords = ["steering-wheel", "racing-wheel", "g29", "force-feedback", "xinput", "uinput", "evdev", "wine", "proton", "larp", "gta6"]
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "wheelbridge contributors" }]
+authors = [{ name = "ImMrHAk" }]
 classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
@@ -21,12 +22,17 @@ dependencies = []
 
 [project.optional-dependencies]
 hardware = ["evdev>=1.6"]
+menu = ["PyGObject>=3.44"]
 
 [project.scripts]
-wheelbridge = "wheelbridge.cli:main"
+larpwheel = "larpwheel.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ImMrHak/LarpWheel"
+Source = "https://github.com/ImMrHak/LarpWheel"
 
 [tool.setuptools]
-packages = ["wheelbridge"]
+packages = ["larpwheel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

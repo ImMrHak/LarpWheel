@@ -2,10 +2,10 @@
 
 import unittest
 
-from wheelbridge import codes
-from wheelbridge.config import parse_config
-from wheelbridge.mapping import STICK_MAX, STICK_MIN, CenteredRange, PedalRange
-from wheelbridge.translator import (
+from larpwheel import codes
+from larpwheel.config import parse_config
+from larpwheel.mapping import STICK_MAX, STICK_MIN, CenteredRange, PedalRange
+from larpwheel.translator import (
     AxisInfo,
     Translator,
     resolve_axes,
@@ -514,7 +514,7 @@ class FfbPositionTests(unittest.TestCase):
 
 class ReconfigureTests(unittest.TestCase):
     def reconfigured(self, t, overrides, now=1.0):
-        from wheelbridge.control import with_values
+        from larpwheel.control import with_values
 
         data = with_values({k: dict(v) for k, v in BASE.items()}, overrides)
         config = parse_config(data)

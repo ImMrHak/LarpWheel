@@ -3,7 +3,7 @@
 Why a socket. Feel is tuned by driving: change the damping, take a corner,
 change it again. Restarting the bridge for each try would drop the pad out
 of the game. So the bridge serves a Unix stream socket (default
-``$XDG_RUNTIME_DIR/wheelbridge.sock``, which only this user can reach)
+``$XDG_RUNTIME_DIR/larpwheel.sock``, which only this user can reach)
 from its existing ``select`` loop. It stays single-threaded and nonblocking:
 a stalled or misbehaving client is dropped and can never stall a frame.
 
@@ -272,17 +272,17 @@ def encode(reply: dict[str, Any]) -> bytes:
 
 
 def resolve_socket_path(setting: str, env: dict[str, str] | None = None) -> Path | None:
-    """``$WHEELBRIDGE_SOCKET`` > ``control.socket`` > the runtime dir. None = off."""
+    """``$LARPWHEEL_SOCKET`` > ``control.socket`` > the runtime dir. None = off."""
     env = os.environ if env is None else env
-    chosen = env.get("WHEELBRIDGE_SOCKET") or setting
+    chosen = env.get("LARPWHEEL_SOCKET") or setting
     if chosen.strip().lower() == "off":
         return None
     if chosen:
         return Path(chosen).expanduser()
     runtime = env.get("XDG_RUNTIME_DIR")
     if runtime:
-        return Path(runtime) / "wheelbridge.sock"
-    return Path(f"/tmp/wheelbridge-{os.getuid()}.sock")
+        return Path(runtime) / "larpwheel.sock"
+    return Path(f"/tmp/larpwheel-{os.getuid()}.sock")
 
 
 @dataclass
@@ -328,7 +328,7 @@ class ControlServer:
         listener.listen(4)
         listener.setblocking(False)
         self.listener = listener
-        log.info("control socket: %s (wheelbridge menu applies settings live)", self.path)
+        log.info("control socket: %s (larpwheel menu applies settings live)", self.path)
         return True
 
     def fds(self) -> list[int]:
