@@ -268,6 +268,18 @@ def _curve(section: _Section) -> Curve:
         raise ConfigError(f"[{section.path}] {exc}") from None
 
 
+def _gear_throttle(section: _Section) -> tuple[float, ...]:
+    raw = section.raw("gear_throttle", [])
+    if not isinstance(raw, list) or not all(
+        isinstance(value, (int, float)) and not isinstance(value, bool) for value in raw
+    ):
+        raise ConfigError(f"{section.where('gear_throttle')} must be a list of numbers 0..1")
+    values = tuple(float(value) for value in raw)
+    if any(not 0.0 <= value <= 1.0 for value in values):
+        raise ConfigError(f"{section.where('gear_throttle')} values must be 0..1")
+    return values
+
+
 def _optional_axis(section: _Section, default: str) -> Key | None:
     text = section.string("axis", default)
     return None if text.strip() == "" else parse_key(text, section.where("axis"))
@@ -474,6 +486,8 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
             table=table,
             reverse_swaps_pedals=beh.bool("reverse_swaps_pedals", True),
             neutral_cuts_throttle=beh.bool("neutral_cuts_throttle", False),
+            clutch_cuts_throttle=beh.bool("clutch_cuts_throttle", False),
+            gear_throttle=_gear_throttle(beh),
             brake_tap_ms=beh.integer("brake_tap_ms", 120, 10, 2000),
             brake_tap_strength=beh.number("brake_tap_strength", 0.35, 0.01, 1.0),
             tap_ms=beh.integer("tap_ms", 80, 10, 2000),

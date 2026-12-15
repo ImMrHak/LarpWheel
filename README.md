@@ -280,9 +280,15 @@ The shifter layer is a *simulation* that makes the hardware feel connected:
   thing to engine braking), and `tap:HANDBRAKE`, `tap:HORN` and similar press
   a button briefly. A brake tap never lowers a brake you are already applying.
 * `reverse_swaps_pedals` (default on): in simulated R, the throttle pedal
-  drives LT, because the game reverses on the brake trigger. That's the one
-  shifter effect with a real consequence.
-* `neutral_cuts_throttle` (default off): the throttle does nothing in simulated N.
+  drives LT, because the game reverses on the brake trigger.
+* **The box actually drives the car** (all on in the shipped `wheel.toml`):
+  `neutral_cuts_throttle` cuts the throttle in simulated N; `clutch_cuts_throttle`
+  cuts it while the clutch pedal is down (drive disengaged — clutch in and
+  throttle does nothing, like a real manual); and `gear_throttle` lists the
+  most throttle each forward gear may get (`[0.35, 0.50, 0.65, 0.80, 0.90,
+  1.00]`: a low gear only unlocks part of the engine, shifting up unlocks
+  the rest). Without them the shifter is only a status display and the game's
+  automatic box pulls the car in every gear.
 
 The simulated gear appears in the status line and the log, always marked
 "(sim)" / "simulated". The car's RPM and real gear are whatever the game's

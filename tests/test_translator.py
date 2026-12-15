@@ -205,6 +205,33 @@ class ShifterPipelineTests(unittest.TestCase):
         self.assertEqual(t.frame(0.0).rt, 255)
         self.assertFalse(t.telemetry().shifter_active)
 
+    def test_clutch_cuts_throttle(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "clutch_cuts_throttle": True}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # into 1st
+        self.assertEqual(t.telemetry().gear, "1")
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored, clutch still in
+        self.assertEqual(t.frame(0.0).rt, 0)            # drive disengaged: no pull
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)  # release the clutch
+        self.assertEqual(t.frame(0.0).rt, 255)
+
+    def test_gear_throttle_caps_low_gears(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "gear_throttle": [0.5, 1.0]}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)
+        self.assertIn(t.frame(0.0).rt, (127, 128))      # half the engine in 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        self.assertEqual(t.frame(0.0).rt, 255)          # 2nd unlocks the rest
+
 
 GATE3 = 0x12E
 PADDLE_UP, PADDLE_DOWN = codes.BTN_TOP2, codes.BTN_PINKIE

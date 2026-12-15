@@ -231,12 +231,20 @@ class Translator:
         brake = self._pedal(cfg.brake, self.axes.brake)
         if self._shifter_active:
             gear = self.shifter.gear
-            if gear == REVERSE and cfg.actions.reverse_swaps_pedals:
+            if self._clutch_engaged and cfg.actions.clutch_cuts_throttle:
+                # Clutch pedal down = drive disengaged. The engine may rev but
+                # the car must not pull, like a real manual.
+                throttle = 0.0
+            elif gear == REVERSE and cfg.actions.reverse_swaps_pedals:
                 # The title reverses on the brake trigger; with the simulated
                 # box in R the throttle pedal drives backwards.
                 brake, throttle = max(brake, throttle), 0.0
             elif gear == NEUTRAL and cfg.actions.neutral_cuts_throttle:
                 throttle = 0.0
+            elif gear >= 1:
+                # A low gear only gets part of the engine; shifting up unlocks
+                # the rest, so the shifter actually drives the car.
+                throttle = min(throttle, cfg.actions.throttle_cap(gear))
 
         targets: set[str] = set()
         for key in self.keys_down:

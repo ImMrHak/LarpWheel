@@ -106,6 +106,10 @@ class FeelAndManualKeyTests(unittest.TestCase):
     def test_shipped_template_is_a_weighted_manual_g29(self):
         config = parse_config(template_data(), source=TEMPLATE)
         self.assertEqual(config.steering.anti_deadzone, 0.22)
+        self.assertTrue(config.actions.neutral_cuts_throttle)
+        self.assertTrue(config.actions.clutch_cuts_throttle)
+        self.assertEqual(len(config.actions.gear_throttle), 6)
+        self.assertEqual(config.actions.gear_throttle[-1], 1.0)
         self.assertEqual(config.steering.smoothing_ms, 12)
         self.assertTrue(config.shifter.require_clutch)
         self.assertTrue(config.shifter.sequential_needs_clutch)

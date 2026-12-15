@@ -247,6 +247,15 @@ class ShiftActions:
     table: dict[ShiftKind, Action] = field(default_factory=dict)
     reverse_swaps_pedals: bool = True
     neutral_cuts_throttle: bool = False
+    # Clutch pedal down = drive disengaged: the car gets no throttle, like a
+    # real manual. Without this the pedal only gates the shifter and the car
+    # still pulls in gear.
+    clutch_cuts_throttle: bool = False
+    # Most throttle stick each forward gear may get, index 0 = gear 1. The
+    # game's box is automatic, so this is what makes shifting matter: a low
+    # gear only unlocks part of the engine, shifting up unlocks the rest.
+    # Empty = no per-gear cap.
+    gear_throttle: tuple[float, ...] = ()
     brake_tap_ms: int = 120
     brake_tap_strength: float = 0.35
     tap_ms: int = 80
@@ -267,6 +276,15 @@ class ShiftActions:
                 raise ValueError(f"shifter.behaviour.{name} must be 0..1")
         if self.clunk_ms <= 0 or self.grind_ms <= 0:
             raise ValueError("shifter.behaviour clunk_ms / grind_ms must be > 0 ms")
+        for value in self.gear_throttle:
+            if not 0.0 <= value <= 1.0:
+                raise ValueError("shifter.behaviour.gear_throttle values must be 0..1")
+
+    def throttle_cap(self, gear: int) -> float:
+        """Most throttle stick (0..1) this forward gear may output."""
+        if not self.gear_throttle or gear < 1:
+            return 1.0
+        return self.gear_throttle[min(gear - 1, len(self.gear_throttle) - 1)]
 
     def action_for(self, kind: ShiftKind) -> Action:
         return self.table.get(kind, Action("none"))

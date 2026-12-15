@@ -128,7 +128,12 @@ grind = "none"             # e.g. "tap:HORN" for audible feedback
 
 [shifter.behaviour]
 reverse_swaps_pedals = true   # in simulated R the throttle drives LT (the game reverses on brake)
-neutral_cuts_throttle = false # in simulated N the throttle does nothing
+# A manual that actually drives the car: N gives no throttle, the clutch
+# pedal disconnects the drive, and each forward gear unlocks part of the
+# engine (gear_throttle, index 0 = gear 1) so shifting up matters.
+neutral_cuts_throttle = true  # in simulated N the throttle does nothing
+clutch_cuts_throttle = true   # clutch pedal down = no drive, like a real manual
+gear_throttle = [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]
 brake_tap_ms = 120
 brake_tap_strength = 0.35
 tap_ms = 80
