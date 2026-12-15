@@ -167,7 +167,7 @@ it. The protocol is one JSON object per line, so it can be scripted:
 ```sh
 printf '%s\n' '{"cmd":"set","values":{"ffb.feel.damping":0.4}}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/wheelbridge.sock
 # {"ok":true}                         or {"ok":false,"error":"ffb.feel.damping = 4 is outside 0.0..1.0"}
-# {"cmd":"get"}    -> {"ok":true,"values":{"steering.lock_deg":360.0,...}}
+# {"cmd":"get"}    -> {"ok":true,"values":{"steering.lock_deg":900.0,...}}
 # {"cmd":"status"} -> {"ok":true,"status":{"line":"gear 3 (sim) | ...","pad":{...},"ffb":{...}}}
 ```
 
@@ -198,9 +198,9 @@ Every option is documented inline in the shipped `wheel.toml`. The important one
 | key | meaning |
 |---|---|
 | `steering.rotation_deg` | lock-to-lock range of the raw axis (0 = from the known-wheel table, else 900) |
-| `steering.lock_deg` | lock-to-lock degrees that reach full stick (360 = a quarter turn each way) |
+| `steering.lock_deg` | lock-to-lock degrees that reach full stick (900 = the wheel's full turn each way, like a real car; 360 is a quarter turn) |
 | `steering.deadzone_deg`, `invert`, `curve` + `gamma` | centre dead zone in degrees, direction, linear/gamma response |
-| `steering.anti_deadzone` | lifts small inputs past the game's own 0.24 stick dead zone (default 0.18) |
+| `steering.anti_deadzone` | lifts small inputs past the game's own 0.24 stick dead zone (default 0.22) |
 | `steering.smoothing_ms` | low-pass on the steering angle, ms (default 12, 0 = off) |
 | `throttle/brake.deadzone`, `saturation`, `curve` | ignore first x of travel, treat ≥ y as full, response |
 | `clutch.mode` | `gate` (gates the simulated shifter), `button` (holds `clutch.button` past `threshold`), `none` |
@@ -228,9 +228,9 @@ jitter reached the stick. The defaults now address all three:
 | `ffb.feel.self_center` | 0.40 | raise (0.5–0.6) | lower (0.25) |
 | `ffb.feel.damping` | 0.30 | raise | lower; chatter at centre = too high |
 | `ffb.feel.friction` | 0.06 | raise a little | lower |
-| `steering.anti_deadzone` | 0.18 | raise towards 0.22 | lower towards 0.12 |
+| `steering.anti_deadzone` | 0.22 | raise towards 0.24 | lower towards 0.14 |
 | `steering.smoothing_ms` | 12 | — | raise to 20 for calmer, lower for sharper |
-| `steering.lock_deg` | 360 | lower = quicker car | raise = calmer car |
+| `steering.lock_deg` | 900 | lower = quicker car | raise = calmer car |
 | `steering.curve = "gamma"`, `gamma` | linear | — | 1.3–1.5 = gentler near centre |
 
 Tune it live: start the bridge, open `./wheelbridge.sh menu`, drive, change
@@ -316,7 +316,7 @@ model builds one every `update_ms` (10 ms) from what the bridge *does* know,
 namely the wheel's angle, its speed and the game's rumble. It is the sum of:
 
 * **self-centring**: `-self_center × angle`, where angle is the wheel
-  position as a fraction of half the lock (±1 at ±180° with lock 360). This
+  position as a fraction of half the lock (±1 at ±450° with lock 900). This
   is the weight you lean against in a corner. It uses the raw angle, not the
   shaped stick value: the anti-dead-zone jumps to 0.18 one count off centre,
   and a spring following that would kick the rim around centre.

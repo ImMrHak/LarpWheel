@@ -41,7 +41,7 @@ class OfflineTests(unittest.TestCase):
 
     def test_offline_shows_the_file_and_cannot_apply(self):
         self.assertFalse(self.model.connected)
-        self.assertEqual(self.model.baseline()["steering.anti_deadzone"], 0.18)
+        self.assertEqual(self.model.baseline()["steering.anti_deadzone"], 0.22)
         current = self.model.baseline()
         current["steering.lock_deg"] = 450.0
         self.assertEqual(self.model.pending_live(current), {})
@@ -97,7 +97,7 @@ class LiveTests(unittest.TestCase):
         self.ws = Workspace()
         data = tomllib.loads(self.ws.config.read_text())
         self.live = LiveConfig(data, self.ws.config)
-        self.config, _ = self.live.candidate({"steering.lock_deg": 360})
+        self.config, _ = self.live.candidate({"steering.lock_deg": 900})
 
         def apply(values):
             config, merged = self.live.candidate(values)

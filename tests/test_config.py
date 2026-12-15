@@ -105,7 +105,7 @@ class ErrorTests(unittest.TestCase):
 class FeelAndManualKeyTests(unittest.TestCase):
     def test_shipped_template_is_a_weighted_manual_g29(self):
         config = parse_config(template_data(), source=TEMPLATE)
-        self.assertEqual(config.steering.anti_deadzone, 0.18)
+        self.assertEqual(config.steering.anti_deadzone, 0.22)
         self.assertEqual(config.steering.smoothing_ms, 12)
         self.assertTrue(config.shifter.require_clutch)
         self.assertTrue(config.shifter.sequential_needs_clutch)

@@ -34,20 +34,21 @@ axis = "ABS_X"
 # Lock-to-lock range of the raw axis. 0 = from the known-wheel table (G29: 900).
 # Must match what the wheel is set to (Oversteer / tuning menu).
 rotation_deg = 0
-# Lock-to-lock degrees that give full stick. The game's cars reach full lock
-# with a pad stick; 360 means a quarter turn either way = full steer.
-lock_deg = 360
+# Lock-to-lock degrees that give full stick. 900 = the wheel's full turn
+# either way (±450°) for full steer, like a real car; 360 (a quarter turn)
+# makes the car reach full lock far too early and feels twitchy.
+lock_deg = 900
 deadzone_deg = 0.5
 invert = false
 curve = "linear"            # "linear" or "gamma"
 gamma = 1.0                 # with "gamma": >1 = gentler around centre
 # The title applies its own stick dead zone (larp documents 0.24): without
-# help the first ~40° of wheel (at lock 360) do nothing, then the car
-# suddenly turns. That reads as "loose". 0.18 starts the stick just under the
-# game's dead zone, so the first degrees already turn the car while the very
-# centre stays calm. Dead near centre: raise towards 0.22. Darty / twitchy
-# on the straight: lower towards 0.12. 0 sends the plain angle.
-anti_deadzone = 0.18
+# help the first ~100° of wheel (at lock 900) do nothing, then the car
+# suddenly turns. That reads as "loose". 0.22 starts the stick just under the
+# game's dead zone, so only ~10° of play sits at centre and the first degrees
+# already turn the car. Dead near centre: raise towards 0.24. Darty / twitchy
+# on the straight: lower towards 0.14. 0 sends the plain angle.
+anti_deadzone = 0.22
 # One-pole low-pass on the steering angle, time constant in ms (0 = off).
 # Rounds off sensor jitter and the staircase of a fast turn. 12 ms adds less
 # lag than one 60 fps frame (16.7 ms); above ~25 ms the car starts to feel
