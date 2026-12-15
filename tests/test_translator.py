@@ -206,6 +206,202 @@ class ShifterPipelineTests(unittest.TestCase):
         self.assertFalse(t.telemetry().shifter_active)
 
 
+GATE3 = 0x12E
+PADDLE_UP, PADDLE_DOWN = codes.BTN_TOP2, codes.BTN_PINKIE
+MANUAL = {
+    "shifter": {
+        "mode": "both",
+        "require_clutch": True,
+        "sequential_needs_clutch": True,
+        "hpattern": {"gear1": "BTN_JOY12", "gear2": "BTN_JOY13", "gear3": "BTN_JOY14", "reverse": "BTN_TRIGGER_HAPPY3"},
+        "sequential": {"up": "BTN_TOP2", "down": "BTN_PINKIE"},
+        "actions": {"downshift": "brake_tap"},
+    },
+}
+
+
+class ManualClutchTests(unittest.TestCase):
+    """The shipped G29 setup: H-pattern and paddles both need the clutch."""
+
+    def clutch(self, t, pressed, now=0.0):
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0 if pressed else 255, now)
+
+    def kinds(self, t):
+        return [(e.kind.value, e.from_gear, e.to_gear) for e in t.drain_shift_events()]
+
+    def test_hpattern_grinds_without_clutch_engages_with_it(self):
+        t = make(MANUAL)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)
+        self.assertEqual(t.telemetry().gear, "N")
+        self.assertEqual(self.kinds(t), [("grind", 0, 1)])
+        self.clutch(t, True)  # lever still in gate 1: slots in
+        self.assertEqual(t.telemetry().gear, "1")
+        self.assertEqual(self.kinds(t), [("upshift", 0, 1)])
+
+    def test_paddles_grind_without_clutch_and_stay_put(self):
+        t = make(MANUAL)
+        t.feed(W, codes.EV_KEY, PADDLE_UP, 1, 0.0)
+        t.feed(W, codes.EV_KEY, PADDLE_UP, 0, 0.0)
+        self.assertEqual(t.telemetry().gear, "N")
+        self.assertEqual(self.kinds(t), [("grind", 0, 1)])
+        self.clutch(t, True)  # a paddle is momentary: no late engage
+        self.assertEqual(t.telemetry().gear, "N")
+        t.feed(W, codes.EV_KEY, PADDLE_UP, 1, 0.0)
+        self.assertEqual(t.telemetry().gear, "1")
+        t.feed(W, codes.EV_KEY, PADDLE_UP, 0, 0.0)
+        self.clutch(t, False)
+        t.feed(W, codes.EV_KEY, PADDLE_DOWN, 1, 0.0)
+        self.assertEqual(t.telemetry().gear, "1")
+        self.assertEqual(self.kinds(t)[-1], ("grind", 1, 0))
+
+    def test_hpattern_three_to_two_through_neutral_is_a_downshift(self):
+        t = make(MANUAL)
+        self.clutch(t, True)
+        t.feed(W, codes.EV_KEY, GATE3, 1, 0.0)
+        self.clutch(t, False)
+        t.feed(W, codes.EV_KEY, GATE3, 0, 1.0)  # out of gear: N, no clutch needed
+        self.assertEqual(t.telemetry().gear, "N")
+        self.clutch(t, True, 1.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 1.0)
+        self.assertEqual(t.telemetry().gear, "2")
+        self.assertEqual(self.kinds(t)[-1], ("downshift", 3, 2))
+        self.assertGreater(t.frame(1.0).lt, 0)  # the downshift brake tap fires
+
+    def test_grind_while_in_gear_drops_to_neutral(self):
+        t = make(MANUAL)
+        self.clutch(t, True)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)
+        self.clutch(t, False)
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.0)
+        self.assertEqual(t.telemetry().gear, "N")
+        self.assertEqual(self.kinds(t)[-1], ("grind", 0, 2))
+
+
+def frames_after_step(smoothing_ms, times):
+    t = make({"steering": {"smoothing_ms": smoothing_ms}})
+    t.feed(W, codes.EV_ABS, codes.ABS_X, 32768, 0.0)
+    t.frame(0.0)
+    raw_90_right = 32768 + round((65535 - 32768) * 90 / 450)  # half of the 360° lock
+    t.feed(W, codes.EV_ABS, codes.ABS_X, raw_90_right, 0.0)
+    return t, [t.frame(now).lx for now in times]
+
+
+class SmoothingTests(unittest.TestCase):
+    def test_zero_is_pass_through(self):
+        _t, values = frames_after_step(0, [0.0])
+        self.assertAlmostEqual(values[0], STICK_MAX // 2, delta=40)
+
+    def test_step_response_is_a_monotonic_exponential(self):
+        times = [i * 0.002 for i in range(1, 90)]  # settling to < 1 count takes ~11 tau
+        t, values = frames_after_step(12, times)
+        target = STICK_MAX // 2
+        self.assertEqual(values, sorted(values))  # monotonic, no overshoot
+        self.assertLessEqual(values[-1], target + 40)
+        at_tau = values[5]  # t = 12 ms
+        self.assertAlmostEqual(at_tau / target, 1 - 2.718281828 ** -1, delta=0.02)
+        self.assertAlmostEqual(values[-1], target, delta=40)
+        self.assertIsNone(t.next_deadline())  # settled: no more frames needed
+
+    def test_loop_is_asked_for_frames_until_settled(self):
+        t = make({"steering": {"smoothing_ms": 12}})
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 32768, 0.0)
+        t.frame(0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 40000, 0.0)
+        t.frame(0.001)
+        self.assertAlmostEqual(t.next_deadline(), 0.005)
+
+    def test_smoothing_keeps_the_anti_deadzone_edge_crisp(self):
+        # Filtering before shaping: one frame after leaving centre the stick
+        # already sits at the anti-dead-zone, not somewhere inside the game's.
+        t = make({"steering": {"smoothing_ms": 12, "anti_deadzone": 0.18}})
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 32768, 0.0)
+        t.frame(0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 32768 + 2000, 0.0)
+        self.assertGreaterEqual(t.frame(0.002).lx, round(0.18 * STICK_MAX))
+
+    def test_lost_axis_resets_the_filter(self):
+        t = make({"steering": {"smoothing_ms": 50}})
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 0, 0.0)
+        t.frame(0.0)
+        t.release_role(W, 0.0)
+        self.assertEqual(t.frame(0.001).lx, 0)
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 65535, 1.0)
+        self.assertEqual(t.frame(1.0).lx, STICK_MAX)  # starts fresh, not from the old left lock
+
+
+class FfbPositionTests(unittest.TestCase):
+    def test_device_direction_without_shaping(self):
+        t = make({"steering": {"anti_deadzone": 0.2, "deadzone_deg": 5}})
+        self.assertIsNone(t.ffb_position())
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 32768 + round((65535 - 32768) * 45 / 450), 0.0)
+        self.assertAlmostEqual(t.ffb_position(), 0.25, places=3)  # 45° of a 180° half lock
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 0, 0.0)
+        self.assertEqual(t.ffb_position(), -1.0)  # clamped past the lock
+
+    def test_invert_does_not_flip_the_force_axis(self):
+        t = make({"steering": {"invert": True}})
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 65535, 0.0)
+        self.assertEqual(t.ffb_position(), 1.0)
+        self.assertEqual(t.frame(0.0).lx, STICK_MIN)
+
+
+class ReconfigureTests(unittest.TestCase):
+    def reconfigured(self, t, overrides, now=1.0):
+        from wheelbridge.control import with_values
+
+        data = with_values({k: dict(v) for k, v in BASE.items()}, overrides)
+        config = parse_config(data)
+        t.reconfigure(config, resolve_axes(config, {}, None), now)
+
+    def test_lock_change_applies_without_losing_state(self):
+        t = make({**MANUAL, "buttons": {"BTN_TRIGGER": "A"}})
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.0)
+        t.feed(W, codes.EV_KEY, codes.BTN_TRIGGER, 1, 0.0)
+        raw_90 = 32768 + round((65535 - 32768) * 90 / 450)
+        t.feed(W, codes.EV_ABS, codes.ABS_X, raw_90, 0.0)
+        self.assertAlmostEqual(t.frame(0.0).lx, STICK_MAX // 2, delta=40)
+        self.reconfigured(t, {**{f"shifter.{k}": v for k, v in MANUAL["shifter"].items() if k not in ("hpattern", "sequential", "actions")},
+                              "shifter.hpattern.gear2": "BTN_JOY13", "buttons.BTN_TRIGGER": "A",
+                              "steering.lock_deg": 180})
+        state = t.frame(1.0)
+        self.assertAlmostEqual(state.lx, STICK_MAX, delta=4)  # 90° is now full lock
+        self.assertEqual(state.buttons, {"A"})  # still held
+        self.assertEqual(t.telemetry().gear, "2")  # gear kept
+
+    def test_fewer_gears_or_no_shifter_drops_to_neutral(self):
+        t = make(MANUAL)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE3, 1, 0.0)
+        self.reconfigured(t, {"shifter.mode": "none"})
+        self.assertEqual(t.telemetry().gear, "N")
+        self.assertFalse(t.telemetry().shifter_active)
+
+    def test_clutch_rule_dropped_while_lever_waits_in_gate(self):
+        t = make(MANUAL)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)  # grinds
+        self.assertEqual(t.telemetry().gear, "N")
+        self.reconfigured(t, {"shifter.mode": "hpattern", "shifter.gears": 6,
+                              "shifter.hpattern.gear1": "BTN_JOY12", "shifter.require_clutch": False})
+        self.assertEqual(t.telemetry().gear, "1")
+
+    def test_smoothing_change_is_live(self):
+        t = make()
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 32768, 0.0)
+        t.frame(0.0)
+        self.reconfigured(t, {"steering.smoothing_ms": 30}, now=0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_X, 65535, 0.0)
+        self.assertLess(t.frame(0.005).lx, STICK_MAX // 2)
+
+    def test_invalid_steering_combo_leaves_translator_untouched(self):
+        t = make()
+        before = t.steering_settings
+        with self.assertRaises(ValueError):
+            self.reconfigured(t, {"steering.lock_deg": 20, "steering.deadzone_deg": 15})
+        self.assertIs(t.steering_settings, before)
+
+
 class ResyncTests(unittest.TestCase):
     def test_resync_releases_missing_keys_and_engages_held_gate(self):
         t = make({**SHIFTER, "buttons": {"BTN_TRIGGER": "A"}})

@@ -217,6 +217,49 @@ def pedal_to_unit(raw: int, rng: PedalRange, settings: PedalSettings) -> float:
     return apply_curve(travel, settings.curve)
 
 
+# --------------------------------------------------------------------------- smoothing
+
+
+@dataclass
+class LowPass:
+    """One-pole low-pass with a time constant, for the steering angle.
+
+    Why: the pad only carries what the game samples once a frame, so jitter
+    of a count or two and the staircase of a fast turn read as twitch in the
+    car. A short time constant (``steering.smoothing_ms``, ~12 ms) rounds
+    those off while adding less than one 60 fps frame of lag. The update is
+    exact for any step size (``1 - exp(-dt/tau)``), so it behaves the same
+    whether the wheel reports at 125 Hz or 1 kHz. ``tau_ms == 0`` is a plain
+    pass-through. The response to a step is monotonic: no overshoot.
+    """
+
+    tau_ms: float = 0.0
+    value: float | None = None
+    last_time: float | None = None
+
+    # Closer than this to the target counts as there (< 1 stick count).
+    SETTLE = 1.0 / 65536
+
+    def reset(self) -> None:
+        self.value = None
+        self.last_time = None
+
+    def update(self, target: float, now: float) -> float:
+        if self.tau_ms <= 0.0 or self.value is None or self.last_time is None:
+            self.value, self.last_time = target, now
+            return target
+        dt = now - self.last_time
+        if dt > 0.0:
+            self.value += (target - self.value) * (1.0 - math.exp(-dt * 1000.0 / self.tau_ms))
+            self.last_time = now
+        if abs(target - self.value) < self.SETTLE:
+            self.value = target
+        return self.value
+
+    def settled(self, target: float | None) -> bool:
+        return target is None or self.value is None or self.value == target
+
+
 # --------------------------------------------------------------------------- pad vocabulary
 
 # Real pad buttons of the virtual Xbox 360 pad.

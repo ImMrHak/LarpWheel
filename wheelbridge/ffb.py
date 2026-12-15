@@ -1,4 +1,4 @@
-"""Force feedback, best effort: the game's pad rumble, forwarded to the wheel.
+"""Force feedback: the game's pad rumble forwarded, or a synthesized feel.
 
 What actually arrives. The title calls GameInput's ``SetRumbleState`` with
 four motor levels. larp keeps the low and high frequency motors, drops the
@@ -13,10 +13,15 @@ What we do with it. Sum the playing rumble effects to one 0..1 level
 (:class:`RumbleMixer`), then render it on the wheel with whatever its driver
 supports (:func:`choose_strategy`): a native ``FF_RUMBLE`` effect if it has
 one, else an ``FF_PERIODIC`` sine (hid-logitech-hidpp, hid-pidff, hid-tmff2
-and Moza's PIDFF driver do), else nothing, logged. ``FF_AUTOCENTER`` is set
-independently so the wheel has a centring spring while driving. Logitech's
-lg4ff (G29 / G27) exposes only FF_CONSTANT + FF_AUTOCENTER, so on those wheels
-the rumble path is off. We don't fake it with a buzzing constant force.
+and Moza's PIDFF driver do). ``FF_AUTOCENTER`` is set independently.
+
+Logitech's lg4ff (G29 / G27 / DFGT) exposes only FF_CONSTANT, FF_GAIN and
+FF_AUTOCENTER. For those wheels :data:`Strategy.CONSTANT` runs the
+synthesized feel of :mod:`wheelbridge.ffb_model`: centring spring, damping,
+friction, the rumble as a vibration of the constant force, and shift clunks,
+summed into one FF_CONSTANT effect updated every ``ffb.feel.update_ms``.
+That is what makes the rim weighted instead of loose; it still is not
+physics-based road feel (see ffb_model's docstring for the limits).
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from dataclasses import dataclass, field
 
 from . import codes
 from .config import FfbSettings
+from .ffb_model import ForceModel, clunk_for_shift, constant_effect_params
 
 log = logging.getLogger(__name__)
 
@@ -101,22 +107,32 @@ class RumbleMixer:
 class Strategy:
     RUMBLE = "rumble"
     PERIODIC = "periodic"
+    CONSTANT = "constant"  # synthesized feel (ffb_model) on a constant-force-only wheel
     NONE = "none"
 
 
 def choose_strategy(wheel_ff: set[int], settings: FfbSettings) -> str:
+    """``auto`` keeps native rumble / sine where the wheel has them (unchanged
+    behaviour for those wheels) and falls back to the synthesized constant
+    force feel only when the wheel can do nothing else. ``constant`` forces
+    the synthesized feel on any wheel with FF_CONSTANT."""
     if not settings.enabled or settings.mode == "off":
         return Strategy.NONE
     can_rumble = codes.FF_RUMBLE in wheel_ff
     can_sine = codes.FF_PERIODIC in wheel_ff and codes.FF_SINE in wheel_ff
+    can_constant = codes.FF_CONSTANT in wheel_ff
     if settings.mode == "rumble":
         return Strategy.RUMBLE if can_rumble else Strategy.NONE
     if settings.mode == "periodic":
         return Strategy.PERIODIC if can_sine else Strategy.NONE
+    if settings.mode == "constant":
+        return Strategy.CONSTANT if can_constant else Strategy.NONE
     if can_rumble:
         return Strategy.RUMBLE
     if can_sine:
         return Strategy.PERIODIC
+    if can_constant:
+        return Strategy.CONSTANT
     return Strategy.NONE
 
 
@@ -207,8 +223,9 @@ class UinputFFServer:
 
 
 class WheelForceOutput:
-    """Renders one rumble level on the wheel. All writes swallow OSError after
-    logging once, so a wheel that rejects an effect never stops driving."""
+    """Renders force feedback on the wheel: one rumble level (RUMBLE /
+    PERIODIC) or the synthesized feel (CONSTANT). All writes swallow OSError
+    after logging once, so a wheel that rejects an effect never stops driving."""
 
     def __init__(self, device, settings: FfbSettings) -> None:  # device: evdev.InputDevice
         self.device = device
@@ -220,17 +237,45 @@ class WheelForceOutput:
         self.current = 0.0
         self.last_update = -math.inf
         self._failed = False
+        self._playing = False
+        self.model = ForceModel(settings.feel)
         self._apply_static()
 
     def describe(self) -> str:
         if not self.wheel_ff:
             return "wheel has no evdev force feedback interface; rumble forwarding off"
+        if self.strategy == Strategy.CONSTANT:
+            feel = self.settings.feel
+            prefix = ""
+            if not (codes.FF_RUMBLE in self.wheel_ff or codes.FF_PERIODIC in self.wheel_ff):
+                prefix = "wheel FF has no rumble-like effect (needs FF_RUMBLE or FF_PERIODIC+FF_SINE); "
+            return (
+                f"{prefix}synthesized feel on FF_CONSTANT: centring {feel.self_center:.2f}, "
+                f"damping {feel.damping:.2f}, friction {feel.friction:.2f}, rumble as "
+                f"{feel.effective_vibration_hz:.0f} Hz vibration x{feel.vibration_from_rumble:.2f}, "
+                f"every {feel.update_ms} ms{', force inverted' if feel.constant_invert else ''}"
+            )
         if self.strategy == Strategy.NONE:
             return (
                 "wheel FF has no rumble-like effect (needs FF_RUMBLE or FF_PERIODIC+FF_SINE); "
                 "rumble forwarding off, autocenter still applied"
             )
         return f"rumble forwarded as {self.strategy}"
+
+    def reconfigure(self, settings: FfbSettings) -> None:
+        """Live settings change. A different strategy stops the old effect
+        first, so a rumble effect never keeps playing under a constant one."""
+        strategy = choose_strategy(self.wheel_ff, settings) if self.wheel_ff else Strategy.NONE
+        static_changed = (settings.gain, settings.autocenter) != (self.settings.gain, self.settings.autocenter)
+        if strategy != self.strategy:
+            self._release_effect()
+            self.current = 0.0
+            self.last_update = -math.inf
+        self.settings = settings
+        self.strategy = strategy
+        self.model.reconfigure(settings.feel)
+        if static_changed:
+            self._apply_static()
 
     def _write(self, event_type: int, code: int, value: int) -> None:
         try:
@@ -250,7 +295,8 @@ class WheelForceOutput:
             self._write(codes.EV_FF, codes.FF_AUTOCENTER, int(self.settings.autocenter * 0xFFFF))
 
     def update(self, level: float, now: float) -> None:
-        if self.strategy == Strategy.NONE:
+        """Rumble strategies only; CONSTANT is driven by :meth:`feel`."""
+        if self.strategy in (Strategy.NONE, Strategy.CONSTANT):
             return
         level = scaled_level(level, self.settings)
         changed = abs(level - self.current) >= 0.02 or (level == 0.0) != (self.current == 0.0)
@@ -294,7 +340,55 @@ class WheelForceOutput:
         except OSError as exc:
             self._fail("upload effect", exc)
 
-    def close(self) -> None:
+    # -- synthesized constant-force feel ------------------------------------
+
+    def feel(self, position: float | None, rumble: float, now: float) -> None:
+        """One pass of the loop: steps the model when a tick is due and
+        uploads the new force if it moved by more than the dead band."""
+        if self.strategy != Strategy.CONSTANT or not self.model.due(now):
+            return
+        force = self.model.step(position, rumble, now)
+        deadband = self.settings.feel.deadband
+        crossed_zero = (force == 0.0) != (self.current == 0.0)
+        if self._playing and abs(force - self.current) < deadband and not crossed_zero:
+            return
+        self.current = force
+        self.last_update = now
+        self._upload_constant(force)
+
+    def clunk(self, shift_kind: str, engage: float, grind: float, clunk_ms: int, grind_ms: int, now: float) -> None:
+        if self.strategy == Strategy.CONSTANT:
+            self.model.add_pulse(clunk_for_shift(shift_kind, engage, grind, clunk_ms, grind_ms, now))
+
+    def next_deadline(self, now: float, position: float | None, rumble: float) -> float | None:
+        """When the loop must wake for the next feel tick (None = idle: the
+        wheel is still, nothing rumbles, no pulse runs)."""
+        if self.strategy != Strategy.CONSTANT or not self.model.active(now, rumble, position):
+            return None
+        return self.model.next_tick()
+
+    def _upload_constant(self, force: float) -> None:
+        from evdev import ff  # type: ignore[import-not-found]
+
+        level, direction = constant_effect_params(force, self.settings.feel.constant_invert)
+        effect = ff.Effect(
+            codes.FF_CONSTANT, -1 if self.effect_id is None else self.effect_id, direction,
+            ff.Trigger(0, 0), ff.Replay(0, 0),  # length 0 = play until stopped
+            ff.EffectType(ff_constant_effect=ff.Constant(level, ff.Envelope(0, 0, 0, 0))),
+        )
+        try:
+            # Same id = update in place; ff-memless applies it on the next
+            # jiffy without restarting, so the force changes without a gap.
+            self.effect_id = self.device.upload_effect(effect)
+            if not self._playing:
+                self._write(codes.EV_FF, self.effect_id, 1)
+                self._playing = True
+        except OSError as exc:
+            self._fail("upload constant effect", exc)
+
+    # -- teardown -------------------------------------------------------------
+
+    def _release_effect(self) -> None:
         if self.effect_id is not None:
             self._write(codes.EV_FF, self.effect_id, 0)
             try:
@@ -302,3 +396,7 @@ class WheelForceOutput:
             except OSError:
                 pass
             self.effect_id = None
+        self._playing = False
+
+    def close(self) -> None:
+        self._release_effect()

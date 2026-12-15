@@ -1,8 +1,10 @@
 """The long-running bridge: wheel evdev -> Translator -> virtual Xbox pad.
 
 Event loop: one ``select`` over the wheel (and extra devices), the virtual
-pad's uinput fd (FF requests from the game) and a self-pipe that SIGINT /
-SIGTERM write to. Signals only set a flag, so a frame is never cut in half;
+pad's uinput fd (FF requests from the game), the control socket (live
+settings from ``wheelbridge menu``) and a self-pipe that SIGINT / SIGTERM
+write to. Timers (shift pulses, steering smoothing, force-feedback ticks)
+become the select timeout, so there is no second thread and no busy loop. Signals only set a flag, so a frame is never cut in half;
 ``finally`` always centres and destroys the pad, ungrabs the wheel and stops
 any rumble. Unplugging the wheel neutralises the pad and waits for it to come
 back. The pad stays, so the game keeps the same XInput slot.
@@ -17,14 +19,16 @@ import select
 import signal
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import codes
-from .config import PRIMARY_ROLE, BridgeConfig
+from .config import PRIMARY_ROLE, BridgeConfig, ConfigError
+from .control import ControlHandler, ControlServer, LiveConfig, effective_values, resolve_socket_path
 from .devices import Match, pick_extra, pick_wheel, scan
-from .ffb import RumbleMixer, UinputFFServer, WheelForceOutput
-from .mapping import NEUTRAL_PAD
+from .ffb import RumbleMixer, Strategy, UinputFFServer, WheelForceOutput
+from .mapping import NEUTRAL_PAD, PadState
 from .pad import VirtualPad
 from .shifter import gear_label
 from .translator import AxisInfo, Translator, resolve_axes
@@ -68,11 +72,10 @@ class StatusLine:
         self.tty = sys.stdout.isatty()
         self.next_at = 0.0
         self.width = 0
+        self.last_line = ""
 
-    def update(self, translator: Translator, now: float, force: bool = False) -> None:
-        if self.interval <= 0 or (now < self.next_at and not force):
-            return
-        self.next_at = now + self.interval
+    @staticmethod
+    def compose(translator: Translator, force: WheelForceOutput | None) -> str:
         t = translator.telemetry()
         gear = f"gear {t.gear:>2} (sim)" if t.shifter_active else "gear  -"
         clutch = "IN " if t.clutch_engaged else "out"
@@ -80,6 +83,17 @@ class StatusLine:
             f"{gear} | steer {t.steering_deg:+7.1f}° -> {t.steering:+.2f} | thr {t.throttle:4.2f} "
             f"| brk {t.brake:4.2f} | clutch {t.clutch:4.2f} {clutch}"
         )
+        if force is not None and force.strategy == Strategy.CONSTANT:
+            line += f" | ffb {force.current:+.2f}"
+        return line
+
+    def update(self, translator: Translator, now: float, force: WheelForceOutput | None = None,
+               immediate: bool = False) -> None:
+        if self.interval <= 0 or (now < self.next_at and not immediate):
+            return
+        self.next_at = now + self.interval
+        line = self.compose(translator, force)
+        self.last_line = line
         if self.tty:
             pad = max(0, self.width - len(line))
             sys.stdout.write("\r" + line + " " * pad)
@@ -110,7 +124,7 @@ class StatusLine:
 
 
 class Bridge:
-    def __init__(self, config: BridgeConfig, wait_for_wheel: bool = True) -> None:
+    def __init__(self, config: BridgeConfig, wait_for_wheel: bool = True, raw_data: dict[str, Any] | None = None) -> None:
         self.config = config
         self.wait_for_wheel = wait_for_wheel
         self.stop_requested = False
@@ -118,6 +132,15 @@ class Bridge:
         self.mixer = RumbleMixer(weak_weight=config.ffb.weak_weight)
         self.ff_server: UinputFFServer | None = None
         self.status = StatusLine(config)
+        # Live settings: raw TOML tables (None = started without a file, so
+        # "set" is refused) and what the running loop needs to apply them.
+        self.live = LiveConfig(raw_data, config.source) if raw_data is not None else None
+        self.control: ControlServer | None = None
+        self._translator: Translator | None = None
+        self._force: WheelForceOutput | None = None
+        self._infos: dict[tuple[str, int], AxisInfo] = {}
+        self._known_rotation: float | None = None
+        self._last_pad: PadState = NEUTRAL_PAD
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -133,6 +156,7 @@ class Bridge:
                      self.config.output.vendor, self.config.output.product, self.pad.devnode)
             if self.config.ffb.enabled:
                 self.ff_server = UinputFFServer(self.pad.fd, self.mixer)
+            self._open_control()
             while not self.stop_requested:
                 devices = self._find_devices()
                 if devices is None:
@@ -156,6 +180,8 @@ class Bridge:
             return 0
         finally:
             self.status.close()
+            if self.control is not None:
+                self.control.close()
             if self.pad is not None:
                 self.pad.close()
                 log.info("virtual pad destroyed")
@@ -252,18 +278,27 @@ class Bridge:
             if self.config.ffb.enabled:
                 force = WheelForceOutput(devices.by_role[PRIMARY_ROLE], self.config.ffb)
                 log.info("force feedback: %s", force.describe())
+            self._translator, self._force = translator, force
+            self._infos, self._known_rotation = infos, devices.match.rotation_deg
 
-            self.pad.emit(translator.frame(now))
-            self._log_shifts(translator)
+            self._emit(translator.frame(now))
+            self._log_shifts(translator, force, now)
             while not self.stop_requested:
                 now = time.monotonic()
+                rumble = self.mixer.level(now)
                 pulses_were_active = translator.next_deadline() is not None
                 deadlines = [d for d in (translator.next_deadline(), self.mixer.next_expiry(now)) if d is not None]
+                if force is not None:
+                    tick = force.next_deadline(now, translator.ffb_position(), rumble)
+                    if tick is not None:
+                        deadlines.append(tick)
                 if self.status.interval > 0:
                     deadlines.append(self.status.next_at)
                 timeout = max(0.0, min(deadlines) - now) if deadlines else 1.0
-                # Rebuilt every pass: a lost extra device drops out of by_fd.
-                watched = [*devices.by_fd, self.pad.fd, wake_r]
+                # Rebuilt every pass: a lost extra device drops out of by_fd,
+                # control clients come and go.
+                control_fds = self.control.fds() if self.control else []
+                watched = [*devices.by_fd, self.pad.fd, wake_r, *control_fds]
                 readable, _, _ = select.select(watched, [], [], min(timeout, 1.0))
                 now = time.monotonic()
                 dirty = False
@@ -275,18 +310,31 @@ class Bridge:
                     elif fd in devices.by_fd:
                         role, device = devices.by_fd[fd]
                         dirty |= self._read_device(translator, devices, role, device, now)
-                # Emit on each complete wheel report, and while a shift pulse
-                # runs or has just ended (so its release reaches the game).
+                    elif fd in control_fds and self.control is not None:
+                        # May reconfigure translator/force via _apply_live.
+                        self.control.handle(fd)
+                        dirty = True
+                # Emit on each complete wheel report, while a shift pulse runs
+                # or has just ended (so its release reaches the game), and
+                # while the steering filter settles.
                 if dirty or pulses_were_active or translator.next_deadline() is not None:
-                    self.pad.emit(translator.frame(now))
+                    self._emit(translator.frame(now))
                 if force is not None:
-                    force.update(self.mixer.level(now), now)
-                self._log_shifts(translator)
-                self.status.update(translator, now)
+                    rumble = self.mixer.level(now)
+                    force.update(rumble, now)
+                    force.feel(translator.ffb_position(), rumble, now)
+                self._log_shifts(translator, force, now)
+                self.status.update(translator, now, force)
         finally:
+            self._translator, self._force = None, None
             if force is not None:
                 force.close()
             self._close_devices(devices)
+
+    def _emit(self, state: PadState) -> None:
+        assert self.pad is not None
+        self.pad.emit(state)
+        self._last_pad = state
 
     def _read_device(self, translator: Translator, devices: OpenDevices, role: str, device, now: float) -> bool:
         dirty = False
@@ -322,11 +370,72 @@ class Bridge:
             raise
         return dirty
 
-    def _log_shifts(self, translator: Translator) -> None:
+    def _log_shifts(self, translator: Translator, force: WheelForceOutput | None, now: float) -> None:
+        actions = self.config.actions
         for event in translator.drain_shift_events():
             self.status.newline()
             log.info("shift: %-9s %s -> %s  (simulated gear; the game's gearbox stays automatic)",
                      event.kind.value, gear_label(event.from_gear), gear_label(event.to_gear))
+            if force is not None:
+                force.clunk(event.kind.value, actions.engage_clunk, actions.grind_clunk,
+                            actions.clunk_ms, actions.grind_ms, now)
+
+    # -- live settings (control socket) -----------------------------------------
+
+    def _open_control(self) -> None:
+        path = resolve_socket_path(self.config.control.socket)
+        if path is None:
+            return
+        server = ControlServer(path, ControlHandler(self._get_values, self._apply_live, self._status_payload))
+        if server.open():
+            self.control = server
+
+    def _get_values(self) -> dict[str, Any]:
+        return effective_values(self.config)
+
+    def _apply_live(self, values: dict[str, Any]) -> None:
+        """Validate everything first, then swap. Raises ConfigError/ValueError
+        (sent back to the menu) and leaves the bridge untouched on any error."""
+        if self.live is None:
+            raise ConfigError("this bridge was started without a config file; live changes are unavailable")
+        config, merged = self.live.candidate(values)
+        if config.ffb.enabled and not self.config.ffb.enabled and self.ff_server is None:
+            raise ConfigError("ffb.enabled: the bridge started with force feedback off; restart it to turn it on")
+        translator, force = self._translator, self._force
+        axes = None
+        if translator is not None:
+            axes = resolve_axes(config, self._infos, self._known_rotation)
+            config.steering.settings(axes.rotation_deg)  # raises ValueError if lock/dead zone clash
+        self.live.commit(merged)
+        self.config = config
+        self.mixer.weak_weight = config.ffb.weak_weight
+        now = time.monotonic()
+        if translator is not None and axes is not None:
+            translator.reconfigure(config, axes, now)
+        if force is not None:
+            force.reconfigure(config.ffb)
+        self.status.newline()
+        log.info("live settings applied: %s",
+                 ", ".join(f"{k}={v}" for k, v in sorted(values.items())))
+
+    def _status_payload(self) -> dict[str, Any]:
+        translator, force = self._translator, self._force
+        if translator is None:
+            return {"connected": False, "line": "waiting for the wheel", "overrides": self._overrides()}
+        pad = self._last_pad
+        payload: dict[str, Any] = {
+            "connected": True,
+            "line": StatusLine.compose(translator, force),
+            "telemetry": asdict(translator.telemetry()),
+            "pad": {"lx": pad.lx, "lt": pad.lt, "rt": pad.rt, "buttons": sorted(pad.buttons)},
+            "overrides": self._overrides(),
+        }
+        if force is not None:
+            payload["ffb"] = {"strategy": force.strategy, "force": force.current, **asdict(force.model.last)}
+        return payload
+
+    def _overrides(self) -> dict[str, Any]:
+        return dict(self.live.overrides) if self.live else {}
 
     def _serve_ff(self, now: float) -> None:
         assert self.pad is not None
@@ -347,11 +456,15 @@ class Bridge:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return
-            readable, _, _ = select.select([self.pad.fd, wake_r], [], [], remaining)
+            control_fds = self.control.fds() if self.control else []
+            readable, _, _ = select.select([self.pad.fd, wake_r, *control_fds], [], [], remaining)
             if wake_r in readable:
                 _drain(wake_r)
             if self.pad.fd in readable:
                 self._serve_ff(time.monotonic())
+            for fd in readable:
+                if fd in control_fds and self.control is not None:
+                    self.control.handle(fd)  # settings apply to the next _drive
 
 
 def _drain(fd: int) -> None:

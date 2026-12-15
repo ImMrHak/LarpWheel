@@ -67,7 +67,10 @@ class ShifterSettings:
             raise ValueError(f"shifter.gears must be 1..10, got {self.gears}")
         for key, gear in self.hpattern_gates.items():
             if gear != REVERSE and not 1 <= gear <= self.gears:
-                raise ValueError(f"H-pattern gate {key} maps to gear {gear}, outside R/1..{self.gears}")
+                raise ValueError(
+                    f"shifter.gears = {self.gears}, but shifter.hpattern maps a gate to gear {gear}; "
+                    f"raise shifter.gears or remove gear{gear} from [shifter.hpattern]"
+                )
 
     @property
     def uses_hpattern(self) -> bool:
@@ -99,6 +102,22 @@ class ShifterModel:
         self._blocked_gate: int | None = None
         self._held_gates: dict[Key, int] = {}
         self.last_event: ShiftEvent | None = None
+
+    def reconfigure(self, settings: ShifterSettings) -> list[ShiftEvent]:
+        """Adopt new settings live (from the settings menu). The gear is kept
+        when it still exists; fewer gears or a disabled shifter drop it to N.
+        Gate key codes are not live-editable, so held gates stay valid."""
+        self.settings = settings
+        events: list[ShiftEvent] = []
+        if settings.mode == ShifterMode.NONE or (self.gear > settings.gears):
+            self._blocked_gate = None
+            events = self._move_to(NEUTRAL)
+        elif not settings.require_clutch and self._blocked_gate is not None:
+            # The lever waits in a gate that ground; with the clutch rule
+            # gone it simply slots in.
+            target, self._blocked_gate = self._blocked_gate, None
+            events = self._move_to(target)
+        return self._remember(events)
 
     # -- inputs -------------------------------------------------------------
 
@@ -231,12 +250,23 @@ class ShiftActions:
     brake_tap_ms: int = 120
     brake_tap_strength: float = 0.35
     tap_ms: int = 80
+    # Force-feedback pulses on the wheel rim (0 = off). Only felt where the
+    # synthesized constant-force feel runs (ffb.py, Strategy.CONSTANT).
+    engage_clunk: float = 0.35
+    grind_clunk: float = 0.25
+    clunk_ms: int = 60
+    grind_ms: int = 250
 
     def __post_init__(self) -> None:
         if not 0.0 < self.brake_tap_strength <= 1.0:
             raise ValueError("shifter.behaviour.brake_tap_strength must be in (0, 1]")
         if self.brake_tap_ms <= 0 or self.tap_ms <= 0:
             raise ValueError("shifter tap durations must be > 0 ms")
+        for name in ("engage_clunk", "grind_clunk"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"shifter.behaviour.{name} must be 0..1")
+        if self.clunk_ms <= 0 or self.grind_ms <= 0:
+            raise ValueError("shifter.behaviour clunk_ms / grind_ms must be > 0 ms")
 
     def action_for(self, kind: ShiftKind) -> Action:
         return self.table.get(kind, Action("none"))

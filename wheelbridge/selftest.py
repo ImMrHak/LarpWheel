@@ -29,6 +29,7 @@ SYNTHETIC_TOML = {
     "shifter": {
         "mode": "both",
         "require_clutch": True,
+        "sequential_needs_clutch": True,
         "gears": 6,
         "hpattern": {"gear1": "BTN_JOY12", "gear2": "BTN_JOY13", "reverse": "BTN_TRIGGER_HAPPY3"},
         "sequential": {"up": "BTN_TOP2", "down": "BTN_PINKIE"},
@@ -125,9 +126,17 @@ def _synthetic_scenario(run: _Run) -> None:
     run.check("reverse + throttle -> LT (game reverses on brake)", s.lt == 255 and s.rt == 0, f"LT={s.lt} RT={s.rt}")
     send(codes.EV_ABS, codes.ABS_Z, 255)
     send(codes.EV_KEY, codes.BTN_TRIGGER_HAPPY1 + 2, 0)
+    t.drain_shift_events()
     send(codes.EV_KEY, codes.BTN_TOP2, 1)
-    run.check("paddle up from N (sequential, no clutch) -> 1", t.shifter.gear == 1, f"gear={t.telemetry().gear}")
+    kinds = [e.kind.value for e in t.drain_shift_events()]
+    run.check("paddle up without clutch -> grind, stays N", t.shifter.gear == 0 and kinds == ["grind"],
+              f"gear={t.telemetry().gear} events={kinds}")
     send(codes.EV_KEY, codes.BTN_TOP2, 0)
+    send(codes.EV_ABS, codes.ABS_Y, 0)
+    send(codes.EV_KEY, codes.BTN_TOP2, 1)
+    run.check("paddle up with clutch in -> 1", t.shifter.gear == 1, f"gear={t.telemetry().gear}")
+    send(codes.EV_KEY, codes.BTN_TOP2, 0)
+    send(codes.EV_ABS, codes.ABS_Y, 255)
 
     before = len(written)
     emitter.emit(t.frame(clock[0]))
@@ -146,7 +155,14 @@ def _sweep_user_config(run: _Run, config: BridgeConfig) -> None:
     # Test the raw mapping: with the shifter off, a simulated N (with
     # neutral_cuts_throttle) or R (with reverse_swaps_pedals) can't zero or
     # swap the pedals mid-sweep and report a valid config as broken.
-    sweep_config = replace(config, buttons={}, shifter=replace(config.shifter, mode=ShifterMode.NONE))
+    # Smoothing is time-based and the sweep samples at one instant, so it is
+    # off here; the sweep checks the static mapping.
+    sweep_config = replace(
+        config,
+        buttons={},
+        shifter=replace(config.shifter, mode=ShifterMode.NONE),
+        steering=replace(config.steering, smoothing_ms=0.0),
+    )
     try:
         axes = resolve_axes(sweep_config, infos, None)
         t = Translator(sweep_config, axes)

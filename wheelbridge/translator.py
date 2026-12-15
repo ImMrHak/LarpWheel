@@ -16,12 +16,17 @@ from .mapping import (
     DPAD_TARGETS,
     STICK_TARGETS,
     CenteredRange,
+    LowPass,
     PadState,
     PedalRange,
+    SteeringSettings,
+    apply_anti_deadzone,
+    apply_centered_deadzone,
+    apply_curve,
     clamp,
+    normalize_centered,
     pedal_to_unit,
     steering_angle_deg,
-    steering_to_unit,
     to_stick,
     to_trigger,
 )
@@ -120,6 +125,21 @@ class Telemetry:
     shifter_active: bool
 
 
+# While the steering filter is still converging, ask the loop for a frame at
+# least this often, so the pad keeps moving after the wheel stops reporting.
+SMOOTHING_FRAME_S = 0.004
+
+
+def shape_steering(fraction: float, settings: SteeringSettings) -> float:
+    """Lock fraction (angle / half lock, -1..1) -> stick deflection: the
+    dead zone, curve and anti-dead-zone half of ``steering_to_unit``. Split
+    out so the low-pass can sit between the angle and the shaping: smoothing
+    the shaped value would blur the anti-dead-zone's crisp edge at centre."""
+    unit = apply_centered_deadzone(fraction, settings.deadzone_deg / (settings.lock_deg / 2.0))
+    unit = apply_curve(unit, settings.curve)
+    return apply_anti_deadzone(unit, settings.anti_deadzone)
+
+
 class Translator:
     def __init__(self, config: BridgeConfig, axes: ResolvedAxes) -> None:
         self.config = config
@@ -132,6 +152,26 @@ class Translator:
         self._pending_shifts: deque[ShiftEvent] = deque(maxlen=64)
         self._pulses: list[_Pulse] = []
         self._clutch_engaged = False
+        self._steer_filter = LowPass(config.steering.smoothing_ms)
+        self._last_frame: float | None = None
+
+    def reconfigure(self, config: BridgeConfig, axes: ResolvedAxes, now: float) -> None:
+        """Swap settings while driving (settings menu "Apply live").
+
+        Everything that is *state* survives: raw axes, held keys, the
+        simulated gear, running pulses and the filter's current value, so the
+        next frame continues from where the last one was instead of jumping.
+        Settings are validated before anything is touched (SteeringSettings
+        raises ValueError), so a rejected change leaves the translator as it was.
+        """
+        steering_settings = config.steering.settings(axes.rotation_deg)
+        self.config = config
+        self.axes = axes
+        self.steering_settings = steering_settings
+        self._steer_filter.tau_ms = config.steering.smoothing_ms
+        self._handle_shifts(self.shifter.reconfigure(config.shifter), now)
+        # A new clutch threshold can flip "clutch in" without the pedal moving.
+        self._update_clutch(now)
 
     # -- input ---------------------------------------------------------------
 
@@ -181,10 +221,11 @@ class Translator:
 
     def frame(self, now: float) -> PadState:
         self._pulses = [p for p in self._pulses if p.until > now]
+        self._last_frame = now
         cfg = self.config
 
-        steer_raw = self.raw_axes.get(cfg.steering.axis)
-        lx = to_stick(steering_to_unit(steer_raw, self.axes.steering, self.steering_settings)) if steer_raw is not None else 0
+        steering = self._smoothed_steering(now)
+        lx = to_stick(shape_steering(steering, self.steering_settings)) if steering is not None else 0
 
         throttle = self._pedal(cfg.throttle, self.axes.throttle)
         brake = self._pedal(cfg.brake, self.axes.brake)
@@ -239,8 +280,24 @@ class Translator:
         return events
 
     def next_deadline(self) -> float | None:
-        """When the next pulse ends (the loop must emit a frame then)."""
-        return min((p.until for p in self._pulses), default=None)
+        """When the loop must emit the next frame: a pulse ends, or the
+        steering filter has not yet caught up with the wheel."""
+        deadlines = [p.until for p in self._pulses]
+        if not self._steer_filter.settled(self._steering_fraction()):
+            deadlines.append((self._last_frame or 0.0) + SMOOTHING_FRAME_S)
+        return min(deadlines, default=None)
+
+    def ffb_position(self) -> float | None:
+        """Physical wheel position for the force model: the angle as a
+        fraction of half the lock, clamped to ±1, in *device* direction
+        (``steering.invert`` ignored, since a force acts on the device axis),
+        with no dead zone, curve or smoothing."""
+        raw = self.raw_axes.get(self.config.steering.axis)
+        if raw is None:
+            return None
+        s = self.steering_settings
+        angle = normalize_centered(raw, self.axes.steering) * s.rotation_deg / 2.0
+        return clamp(angle / (s.lock_deg / 2.0), -1.0, 1.0)
 
     def telemetry(self) -> Telemetry:
         cfg = self.config
@@ -248,7 +305,10 @@ class Translator:
         steering_deg = (
             steering_angle_deg(steer_raw, self.axes.steering, self.steering_settings) if steer_raw is not None else 0.0
         )
-        steering = steering_to_unit(steer_raw, self.axes.steering, self.steering_settings) if steer_raw is not None else 0.0
+        # What the pad got on the last frame (filtered), not a fresh value:
+        # telemetry must not advance the filter.
+        filtered = self._steer_filter.value
+        steering = shape_steering(filtered, self.steering_settings) if steer_raw is not None and filtered is not None else 0.0
         return Telemetry(
             steering_deg=steering_deg,
             steering=steering,
@@ -261,6 +321,21 @@ class Translator:
         )
 
     # -- internals -----------------------------------------------------------
+
+    def _steering_fraction(self) -> float | None:
+        """Angle / half lock, clamped: the value the low-pass filters."""
+        raw = self.raw_axes.get(self.config.steering.axis)
+        if raw is None:
+            return None
+        angle = steering_angle_deg(raw, self.axes.steering, self.steering_settings)
+        return clamp(angle / (self.steering_settings.lock_deg / 2.0), -1.0, 1.0)
+
+    def _smoothed_steering(self, now: float) -> float | None:
+        target = self._steering_fraction()
+        if target is None:
+            self._steer_filter.reset()
+            return None
+        return self._steer_filter.update(target, now)
 
     @property
     def _shifter_active(self) -> bool:

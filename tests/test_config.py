@@ -102,6 +102,65 @@ class ErrorTests(unittest.TestCase):
         self.assertConfigError({"steering": {"range": [10, 5, 1]}}, "steering.range")
 
 
+class FeelAndManualKeyTests(unittest.TestCase):
+    def test_shipped_template_is_a_weighted_manual_g29(self):
+        config = parse_config(template_data(), source=TEMPLATE)
+        self.assertEqual(config.steering.anti_deadzone, 0.18)
+        self.assertEqual(config.steering.smoothing_ms, 12)
+        self.assertTrue(config.shifter.require_clutch)
+        self.assertTrue(config.shifter.sequential_needs_clutch)
+        self.assertEqual(config.clutch.pedal.axis, ("wheel", codes.ABS_Y))
+        self.assertEqual(config.ffb.mode, "auto")
+        self.assertGreater(config.ffb.feel.self_center, 0.0)
+        self.assertGreater(config.actions.engage_clunk, 0.0)
+        self.assertEqual(config.control.socket, "")
+        # The shifter lives on the wheel's own device: no extra device needed.
+        self.assertEqual(config.device.extra, ())
+        self.assertTrue(all(role == "wheel" for role, _code in config.shifter.hpattern_gates))
+
+    def test_defaults_without_a_file(self):
+        config = parse_config({})
+        self.assertEqual(config.steering.smoothing_ms, 0.0)
+        self.assertEqual(config.ffb.feel.update_ms, 10)
+        self.assertEqual(config.actions.clunk_ms, 60)
+
+    def test_feel_keys_parse(self):
+        config = parse_config({"ffb": {"mode": "constant", "feel": {
+            "self_center": 0.6, "damping": 0.2, "friction": 0.0, "vibration_from_rumble": 0.5,
+            "vibration_hz": 30, "constant_invert": True, "update_ms": 12, "deadband": 0.02}}})
+        feel = config.ffb.feel
+        self.assertEqual((feel.self_center, feel.vibration_hz, feel.constant_invert, feel.update_ms), (0.6, 30.0, True, 12))
+        self.assertEqual(config.ffb.mode, "constant")
+
+    def test_errors_name_the_exact_key(self):
+        for data, key in (
+            ({"ffb": {"feel": {"damping": 2}}}, "ffb.feel.damping"),
+            ({"ffb": {"feel": {"vibration_hz": 0}}}, "ffb.feel.vibration_hz"),
+            ({"ffb": {"feel": {"update_ms": 1}}}, "ffb.feel.update_ms"),
+            ({"ffb": {"feel": {"update_ms": 10.5}}}, "ffb.feel.update_ms"),
+            ({"ffb": {"feel": {"constant_invert": "yes"}}}, "ffb.feel.constant_invert"),
+            ({"ffb": {"feel": {"dampnig": 0.1}}}, "dampnig"),
+            ({"ffb": {"mode": "spring"}}, "ffb.mode"),
+            ({"steering": {"smoothing_ms": -1}}, "steering.smoothing_ms"),
+            ({"steering": {"smoothing_ms": 500}}, "steering.smoothing_ms"),
+            ({"shifter": {"behaviour": {"engage_clunk": 1.5}}}, "shifter.behaviour.engage_clunk"),
+            ({"shifter": {"behaviour": {"grind_clunk": -0.1}}}, "shifter.behaviour.grind_clunk"),
+            ({"shifter": {"behaviour": {"clunk_ms": 0}}}, "shifter.behaviour.clunk_ms"),
+            ({"shifter": {"behaviour": {"grind_ms": 5000}}}, "shifter.behaviour.grind_ms"),
+            ({"control": {"socket": 5}}, "control.socket"),
+            ({"control": {"sokcet": ""}}, "sokcet"),
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ConfigError) as ctx:
+                    parse_config(data)
+                self.assertIn(key, str(ctx.exception))
+
+    def test_sequential_clutch_needs_a_clutch(self):
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config({"shifter": {"mode": "sequential", "sequential_needs_clutch": True}})
+        self.assertIn("sequential_needs_clutch", str(ctx.exception))
+
+
 class KeyTests(unittest.TestCase):
     def test_parse_key_forms(self):
         self.assertEqual(parse_key("BTN_TRIGGER", "x"), ("wheel", 0x120))

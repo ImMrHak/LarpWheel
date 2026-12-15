@@ -2,17 +2,23 @@
 
 Your wheel's steering turns the left stick, the throttle pedal pulls RT and
 the brake pulls LT. Buttons on the rim fire the handbrake, horn and
-look-behind. An optional shifter tracks a **simulated** gear (see
-[Transmission](#transmission-read-this)). The game itself only ever sees an
-ordinary Xbox controller.
+look-behind. The H-pattern shifter and clutch run a **simulated** manual
+gearbox (see [Transmission](#transmission-read-this)). On a G29 the rim gets
+a synthesized, weighted force feedback (see [Force feedback](#force-feedback)).
+`wheelbridge menu` tunes all of it live while you drive. The game itself only
+ever sees an ordinary Xbox controller.
 
 ```
  wheel / pedals / shifter               wheelbridge (user space)                      game
  ─────────────────────────   evdev   ───────────────────────────────   uinput   ─────────────────────
- /dev/input/eventN  ───────────────▶  steering curve · pedal windows  ────────▶  "Microsoft X-Box 360
+ /dev/input/eventN  ───────────────▶  smoothing · curve · pedal windows ───────▶  "Microsoft X-Box 360
  (grabbed: nobody else reads it)       simulated shifter · button map             pad" 045e:028e
                                        ◀──── rumble (FF_RUMBLE) ◀───────────────  SDL → Wine XInput →
- wheel FF (rumble / sine)  ◀─────────  RumbleMixer                                larp host pads → title
+ wheel FF  ◀───────────────────────  RumbleMixer + feel model                     larp host pads → title
+ (G29: one FF_CONSTANT force:          (spring · damping · vibration · clunks)
+  spring + damping + shake)                     ▲
+                                                │ Unix socket (JSON lines)
+                                        wheelbridge menu (GTK 4)
 ```
 
 ## Why a Linux bridge and not a Windows mod
@@ -103,6 +109,7 @@ wheel shows up as "permission denied", add yourself to the `input` group.
 ./wheelbridge.sh calibrate    # interactive: wheel range, pedals, optional shifter/paddles
 ./wheelbridge.sh test         # hardware-free self-test (add --unit for the unit tests)
 ./wheelbridge.sh              # = run: start the bridge; Ctrl+C to stop
+./wheelbridge.sh menu         # settings window (alias: settings); live while the bridge runs
 ./wheelbridge.sh -c other.toml run --no-wait   # alternative config; exit if no wheel
 ```
 
@@ -115,12 +122,58 @@ the wheel and destroys the pad.
 While it runs, a status line shows what the game is getting:
 
 ```
-gear  3 (sim) | steer   +42.5° -> +0.24 | thr 0.61 | brk 0.00 | clutch 0.00 out
+gear  3 (sim) | steer   +42.5° -> +0.38 | thr 0.61 | brk 0.00 | clutch 0.00 out | ffb -0.19
 ```
+
+(`ffb` is the synthesized force on the rim, -1..1, shown when that mode runs.)
 
 Shifts are logged on their own line. Set `status.file` (e.g.
 `/run/user/1000/wheelbridge.status`) to have the same line written to a file,
 for a waybar `custom` module that you can see while the game is fullscreen.
+
+### Settings menu
+
+`./wheelbridge.sh menu` (or `settings`) opens a GTK 4 window (libadwaita
+look if `libadwaita` is installed, plain GTK otherwise) with four pages:
+**Steering**, **Pedals**, **Shifter & clutch**, **Force feedback**, plus a
+**Live status** page that shows the simulated gear and bars for what the pad
+and the rim are getting (LX, RT, LT, clutch, FFB force).
+
+* **Apply live** sends only the values you changed to the running bridge.
+  They take effect on the next frame without restarting it. The pad stays
+  in its XInput slot, the gear and held buttons are kept, and the steering
+  filter continues from where it was. Live values last until the bridge
+  stops.
+* **Save** writes the changed values into `wheel.toml`. It edits the
+  values in place, so every comment survives, and it validates the result
+  exactly as start-up does before replacing the file. If the file was edited
+  by hand meanwhile, those edits are kept.
+* **Reload** re-reads `wheel.toml` and the bridge's live values and drops
+  unapplied edits. **Revert** goes back to `wheel.toml` and also puts the
+  running bridge back to it.
+
+Without a running bridge the window says so. Edits then go to `wheel.toml`
+only, and the window picks the bridge up by itself when it starts. Values
+the bridge refuses come back with the same error text a bad `wheel.toml`
+would give (for example `shifter.gears = 5, but shifter.hpattern maps a gate
+to gear 6`).
+
+Live changes go over a Unix socket the bridge serves from its own select
+loop, so it stays single-threaded and a stuck client can't stall a frame. The
+socket is `$XDG_RUNTIME_DIR/wheelbridge.sock`, mode 0600. Override it with
+`control.socket` or `$WHEELBRIDGE_SOCKET`; `control.socket = "off"` disables
+it. The protocol is one JSON object per line, so it can be scripted:
+
+```sh
+printf '%s\n' '{"cmd":"set","values":{"ffb.feel.damping":0.4}}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/wheelbridge.sock
+# {"ok":true}                         or {"ok":false,"error":"ffb.feel.damping = 4 is outside 0.0..1.0"}
+# {"cmd":"get"}    -> {"ok":true,"values":{"steering.lock_deg":360.0,...}}
+# {"cmd":"status"} -> {"ok":true,"status":{"line":"gear 3 (sim) | ...","pad":{...},"ffb":{...}}}
+```
+
+Only the keys the menu shows can change live. Device selection, axis and
+button codes and the pad identity need a restart, because changing them
+means reopening devices.
 
 ### Calibration
 
@@ -147,17 +200,50 @@ Every option is documented inline in the shipped `wheel.toml`. The important one
 | `steering.rotation_deg` | lock-to-lock range of the raw axis (0 = from the known-wheel table, else 900) |
 | `steering.lock_deg` | lock-to-lock degrees that reach full stick (360 = a quarter turn each way) |
 | `steering.deadzone_deg`, `invert`, `curve` + `gamma` | centre dead zone in degrees, direction, linear/gamma response |
-| `steering.anti_deadzone` | lifts small inputs past the game's own 0.24 stick dead zone |
+| `steering.anti_deadzone` | lifts small inputs past the game's own 0.24 stick dead zone (default 0.18) |
+| `steering.smoothing_ms` | low-pass on the steering angle, ms (default 12, 0 = off) |
 | `throttle/brake.deadzone`, `saturation`, `curve` | ignore first x of travel, treat ≥ y as full, response |
 | `clutch.mode` | `gate` (gates the simulated shifter), `button` (holds `clutch.button` past `threshold`), `none` |
-| `shifter.mode` | `none` / `hpattern` / `sequential` / `both`; `require_clutch` |
+| `shifter.mode` | `none` / `hpattern` / `sequential` / `both`; `require_clutch`, `sequential_needs_clutch` (both on) |
+| `shifter.behaviour.engage_clunk`, `grind_clunk`, `clunk_ms`, `grind_ms` | rim pulses on shifts (synthesized FFB) |
 | `[shifter.actions]` | per shift kind: `none`, `brake_tap`, `tap:<TARGET>` |
 | `[buttons]` | wheel code → pad target(s), incl. the at-the-wheel aliases above |
 | `[[device.extra]]` | separate pedals / shifter boxes, addressed as `role:CODE` |
-| `ffb.*` | rumble forwarding, scale, autocenter spring |
+| `ffb.*` | mode, gain, autocenter spring, native rumble forwarding |
+| `ffb.feel.*` | synthesized feel: `self_center`, `damping`, `friction`, `vibration_from_rumble`, `vibration_hz`, `constant_invert`, `update_ms`, `deadband` |
+| `control.socket` | the menu's socket path (`""` = runtime dir, `"off"`) |
 
 Unknown keys, wrong types and out-of-range numbers are errors that name the
 exact key.
+
+## Feel: weighted, not loose
+
+Out of the box a G29 under this bridge used to feel loose. There was no
+force on the rim. The game's 0.24 stick dead zone swallowed the first ~40°
+of wheel, so the car did nothing and then suddenly turned. Raw 1-count
+jitter reached the stick. The defaults now address all three:
+
+| what | default | loose / dead → | ← twitchy / heavy |
+|---|---|---|---|
+| `ffb.feel.self_center` | 0.40 | raise (0.5–0.6) | lower (0.25) |
+| `ffb.feel.damping` | 0.30 | raise | lower; chatter at centre = too high |
+| `ffb.feel.friction` | 0.06 | raise a little | lower |
+| `steering.anti_deadzone` | 0.18 | raise towards 0.22 | lower towards 0.12 |
+| `steering.smoothing_ms` | 12 | — | raise to 20 for calmer, lower for sharper |
+| `steering.lock_deg` | 360 | lower = quicker car | raise = calmer car |
+| `steering.curve = "gamma"`, `gamma` | linear | — | 1.3–1.5 = gentler near centre |
+
+Tune it live: start the bridge, open `./wheelbridge.sh menu`, drive, change
+one slider, **Apply live**, drive again, then **Save** what you like.
+
+Why these values. 0.18 anti-dead-zone sits just under the game's 0.24, so
+the first degrees turn the car while dead-ahead stays calm. 12 ms smoothing
+is less than one 60 fps frame of lag. It rounds off jitter and the staircase
+of a fast turn. The filter sits *before* the dead zone/curve shaping, so the
+anti-dead-zone edge stays crisp. Self-centre 0.40 is about 0.8 Nm at full
+lock on a G29 (2.1 Nm peak). That is clearly weighted without wearing your
+arms out. Damping 0.30 removes the free-spinning feel without making the rim
+sluggish.
 
 ## Transmission (read this)
 
@@ -169,12 +255,23 @@ reverse-engineering the vehicle code. This bridge doesn't attempt that.
 
 The shifter layer is a *simulation* that makes the hardware feel connected:
 
+* The Driving Force Shifter plugs into the G29 base. Its gates are buttons
+  on the **wheel's own event device** (`BTN_JOY12`... `BTN_TRIGGER_HAPPY3`
+  in `[shifter.hpattern]`), so there is no separate shifter device to set up.
+  The paddles (`BTN_TOP2` up, `BTN_PINKIE` down) live there too.
 * It tracks a simulated gear from H-pattern gates (lever out of a gate = N)
   and/or sequential paddles (`sequential_reverse` lets a downshift from N reach R).
-* With `require_clutch = true` an H-pattern shift without the clutch
-  **grinds**: the box stays in N, and if you then press the clutch while the
-  lever is still in the gate, it slots in. Paddles ignore the clutch unless
-  `sequential_needs_clutch = true`.
+* **The clutch is required by default** (`require_clutch = true`,
+  `sequential_needs_clutch = true`). "Clutch in" means the pedal is past
+  `clutch.threshold` (0.6, the bite point, also on the menu). An H-pattern
+  shift without it **grinds**: the box drops to N, the log says
+  `shift: grind`, and if you then press the clutch while the lever is still
+  in the gate, it slots in. A paddle shift without the clutch grinds and
+  does not happen. Turn either off for an easier sequential-style drive.
+* On a G29 each shift is also felt: a short **clunk** (a jolt and a smaller
+  rebound, `engage_clunk` 0.35 for `clunk_ms` 60 ms) when a gear goes in, and
+  a rough **buzz** (`grind_clunk` 0.25 for `grind_ms` 250 ms) when it grinds.
+  Shifting to neutral is silent. Set a strength to 0 to turn it off.
 * An H-pattern 3 → 2 passes through N, but it's still reported as a
   *downshift* (judged against the last engaged gear). Going back into the
   gear you just left is `engage`.
@@ -191,27 +288,69 @@ The simulated gear appears in the status line and the log, always marked
 "(sim)" / "simulated". The car's RPM and real gear are whatever the game's
 automatic box decides.
 
-## Force feedback (best effort)
+## Force feedback
 
-**What arrives:** only the game's pad rumble, as two motor levels (larp drops
-the trigger motors). There is no tyre load, no self-aligning torque and no
-kerb detail. Real wheel FFB would need the game's physics state, which isn't
-exposed. **What the bridge does:** it answers the FF uploads Wine makes on
+**What arrives from the game:** only its pad rumble, as two motor levels
+(larp drops the trigger motors). There is no tyre load, no self-aligning
+torque and no kerb detail. Real road-feel FFB would need the game's physics
+state, which isn't exposed. The bridge answers the FF uploads Wine makes on
 the virtual pad (with its own `UI_BEGIN/END_FF_UPLOAD` ioctls; python-evdev's
-helper doesn't pass the request id), mixes the playing effects into one level
-(the stronger motor wins and the high-frequency motor is weighted by
-`weak_weight`), and renders that on the wheel:
+helper doesn't pass the request id). It mixes the playing effects into one
+level: the stronger motor wins, and the high-frequency motor is weighted by
+`weak_weight`. Then it renders on the wheel:
 
-| wheel driver exposes | rendered as |
+| wheel driver exposes | rendered as (`ffb.mode = "auto"`) |
 |---|---|
 | `FF_RUMBLE` | native rumble |
 | `FF_PERIODIC` + `FF_SINE` (hid-logitech-hidpp G920/G923-Xbox, hid-tmff2, hid-fanatecff, PIDFF/Moza) | a sine at `periodic_period_ms`, magnitude × `rumble_scale` |
-| only `FF_CONSTANT`/`FF_AUTOCENTER` (**lg4ff: G29, G27, DFGT**) | **nothing**. A buzzing constant force would be fake, so it isn't done |
+| only `FF_CONSTANT` (+`FF_GAIN`, `FF_AUTOCENTER`): **lg4ff: G29, G27, DFGT** | the **synthesized feel** below |
 
-Independently of rumble, `ffb.autocenter` sets the wheel's centring spring
-(`FF_AUTOCENTER`), which most drivers support. FF errors are logged once and
-never interrupt driving. All of this lives in `wheelbridge/ffb.py`. It has not
-been verified on a real wheel, because none was connected while this was written.
+`ffb.mode = "constant"` forces the synthesized feel on any wheel with
+`FF_CONSTANT`. `ffb.autocenter` sets the wheel's hardware centring spring
+independently. FF errors are logged once and never interrupt driving.
+
+### The synthesized feel (`[ffb.feel]`, `wheelbridge/ffb_model.py`)
+
+A G29 under Linux can play one thing that matters here: a constant force. The
+model builds one every `update_ms` (10 ms) from what the bridge *does* know,
+namely the wheel's angle, its speed and the game's rumble. It is the sum of:
+
+* **self-centring**: `-self_center × angle`, where angle is the wheel
+  position as a fraction of half the lock (±1 at ±180° with lock 360). This
+  is the weight you lean against in a corner. It uses the raw angle, not the
+  shaped stick value: the anti-dead-zone jumps to 0.18 one count off centre,
+  and a spring following that would kick the rim around centre.
+* **damping**: `-damping × speed / 4 lock-widths per second` (saturating),
+  from a 15 ms low-passed velocity so one-count jitter doesn't turn into
+  buzz. It kills twitch and the free-spinning feel.
+* **friction**: `-friction`, against the direction of motion, faded in
+  smoothly near standstill so a still wheel doesn't chatter.
+* **vibration**: the game's rumble level × `vibration_from_rumble`, as a
+  square wave at `vibration_hz`. Skids, crashes and rough ground become a
+  shake. The frequency snaps to what the tick can draw: at 10 ms, 45 Hz plays
+  as an even 50 Hz instead of aliasing into a 10 Hz wobble.
+* **shift pulses**: the clunk / grind from [Transmission](#transmission-read-this).
+
+The sum is clipped to ±1 and uploaded as one `FF_CONSTANT` effect that is
+updated in place (same effect id, played once). Updates smaller than
+`deadband` (0.01) are skipped, and with the wheel still and no rumble the loop
+stops ticking altogether, so the USB link is quiet when nothing changes.
+`ffb.gain` scales everything; the hardware `autocenter` adds to the spring.
+
+**Sign convention.** Positive force pushes the rim towards *increasing raw
+steering* (clockwise / right on a G29). It is sent as a signed level with
+`direction = 0x4000`. `linux/input.h` calls 0x4000 "left", and like DirectInput
+that names the side the force comes *from*. ff-memless computes
+`x = sin(direction) × level = +level`, and lg4ff sends `0x80 + x`. **This has not
+been confirmed on a real G29.** Check it once: turn the rim a quarter turn and
+let go. It should swing back to centre. If it runs to the lock instead (or
+the wheel oscillates harder the more damping you add), set
+`ffb.feel.constant_invert = true`. The menu can toggle it live.
+
+**Limits.** The force does not know the car's speed, grip or load. It weighs
+the same parked as at 200 km/h, it doesn't go light when the fronts slide,
+and kerbs are only felt when the game rumbles for them. That would need the
+game's physics, which nothing outside the engine exposes.
 
 ## Troubleshooting
 
@@ -232,8 +371,19 @@ been verified on a real wheel, because none was connected while this was written
   Proton by adding `SDL_GAMECONTROLLER_IGNORE_DEVICES=0x046d/0xc24f` (your
   VID/PID) to the game's environment.
 * **Steering feels dead near centre**: raise `steering.anti_deadzone` towards
-  0.20–0.24 and/or lower `lock_deg`. **Too twitchy**: `curve = "gamma"`,
-  `gamma = 1.5`, or raise `lock_deg`.
+  0.20–0.24 and/or lower `lock_deg`. **Too twitchy**: lower `anti_deadzone`,
+  raise `ffb.feel.damping`, `curve = "gamma"` + `gamma = 1.5`, or raise
+  `lock_deg`. See [Feel](#feel-weighted-not-loose).
+* **The wheel pushes away from centre / sits at the lock**: the force sign
+  is reversed for your wheel; set `ffb.feel.constant_invert = true`.
+* **The rim chatters or oscillates around centre**: lower `ffb.feel.damping`
+  (a high damping force acting on a 10 ms-old speed can overshoot).
+* **Shifts always grind**: the clutch pedal must be past `clutch.threshold`
+  (0.6). Watch `clutch` in the status line, lower the threshold, or set
+  `shifter.require_clutch` / `sequential_needs_clutch = false`.
+* **`menu` says "Bridge not running" while it runs**: both must use the same
+  socket. Check `control.socket` / `$WHEELBRIDGE_SOCKET` and the bridge's log
+  line `control socket: ...`.
 * **Pedal never reaches 100%**: lower its `saturation`. **Brake reads
   pressed at rest**: re-run `calibrate`, or set `range = [rest, full]`.
 * **Buttons do the wrong thing**: `calibrate` prints the code of each button
@@ -262,7 +412,7 @@ off; use `status.file` instead.
 ## Tests
 
 ```sh
-/usr/bin/python3 -m unittest discover -s tests -t .     # 154 tests, no hardware, ~0.1 s
+/usr/bin/python3 -m unittest discover -s tests -t .     # 245 tests, no hardware, ~0.3 s
 /usr/bin/python3 -m pytest                               # same tests, if pytest is installed
 ./wheelbridge.sh test --unit                             # self-test + unit tests
 ```
@@ -276,13 +426,27 @@ sequential limits and reverse, clutch gating, pulse timing, pedal swap in R);
 config validation and calibration overlay; wheel detection (known table,
 generic heuristic, the bridge's own pad never picked); calibration analysis;
 the pad diffing and xpad button order; FF mixing, strategy choice, the uinput
-FF handshake against a fake kernel, and the uinput ioctl numbers. The six
-tests that need python-evdev's structures are skipped on interpreters
-without it.
+FF handshake against a fake kernel, and the uinput ioctl numbers. Newer tests
+cover the synthesized feel: spring sign, damping and friction against
+motion, vibration square wave and frequency snapping, clunk/grind pulse shape
+and timing, clipping, and the FF_CONSTANT upload, update in place, dead band,
+invert and strategy switch on a fake G29. They also cover steering smoothing
+(pass-through at 0, exponential monotonic step response, settles exactly),
+the clutch-required H-pattern and paddles (grind, late engage, 3 → N → 2
+downshift), live reconfiguration (state kept, invalid changes rejected
+atomically), every new config key and its error message, the control socket
+(protocol, a real loopback socket, stale socket, size limit, a second bridge
+not stealing it), comment-preserving TOML saves, the menu model offline and
+against a stand-in bridge, the menu importing without `gi`, and (with a
+display) every menu control built and round-tripped without opening a
+window. Tests that need python-evdev's structures or a display are skipped
+where those are missing.
 
 **Not tested here:** anything that needs real hardware or root setup:
 creating the uinput pad, Wine/SDL/larp actually picking it up, real wheel
-axis codes, and FF on a real wheel. The G29 codes in `wheel.toml` are the
+axis codes, and FF on a real wheel. In particular the sign of the constant
+force on a G29 and whether the default feel values feel right have to be
+checked by driving. The G29 codes in `wheel.toml` are the
 best-known layout; `calibrate` replaces them with measured values.
 
 ## Layout
@@ -296,12 +460,16 @@ wheelbridge/
   translator.py  events in, pad frames out (the core the tests drive)
   devices.py     known wheels, detection, `list`
   pad.py         virtual Xbox 360 pad (uinput), change-only emitter
-  ffb.py         rumble mixer, uinput FF server, wheel FF output
-  bridge.py      the run loop (select, signals, hot-unplug)
+  ffb.py         rumble mixer, uinput FF server, wheel FF output (rumble / sine / constant)
+  ffb_model.py   pure synthesized feel: spring, damping, friction, vibration, shift pulses
+  control.py     live-settings schema, JSON line protocol, control socket server + client
+  tomledit.py    comment-preserving value edits of wheel.toml
+  menu.py        `menu` command: GTK 4 settings window (+ its headless model)
+  bridge.py      the run loop (select, signals, hot-unplug, live apply)
   calibrate.py   interactive calibration (pure analysis + prompts)
   selftest.py    `test` command
   cli.py         argument parsing
-wheel.toml       config template (G29-flavoured, every key commented)
+wheel.toml       config template (G29: weighted feel, manual with clutch; every key commented)
 udev/70-wheelbridge-uinput.rules
 wheelbridge.sh   runs /usr/bin/python3 -m wheelbridge
 tests/           unittest suite

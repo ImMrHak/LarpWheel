@@ -1,4 +1,4 @@
-"""Command line: ``list``, ``calibrate``, ``run`` (default), ``test``."""
+"""Command line: ``list``, ``calibrate``, ``run`` (default), ``test``, ``menu``."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
-from .config import ConfigError, load_config
+from .config import ConfigError, config_from_data, load_config, read_config_data
 
 def _default_config() -> Path:
     """wheel.toml beside the source tree (a clone), else one in the current
@@ -78,9 +78,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     from .bridge import Bridge
     from .pad import UinputUnavailable
 
-    config = load_config(args.config)
+    data = read_config_data(args.config)
+    config = config_from_data(data, args.config)
     try:
-        return Bridge(config, wait_for_wheel=not args.no_wait).run()
+        # The raw tables go along so the control socket can validate live
+        # changes exactly as this file was validated.
+        return Bridge(config, wait_for_wheel=not args.no_wait, raw_data=data).run()
     except UinputUnavailable as exc:
         logging.getLogger("wheelbridge").error("%s", exc)
         return 3
@@ -105,6 +108,14 @@ def cmd_test(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_menu(args: argparse.Namespace) -> int:
+    # Imported here, and gi only inside it, so `list`/`run`/`test` never need
+    # PyGObject or a display.
+    from .menu import run_menu
+
+    return run_menu(args.config)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wheelbridge",
@@ -121,6 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-wait", action="store_true", help="exit instead of waiting when no wheel is connected")
     test = sub.add_parser("test", help="hardware-free synthetic self-test")
     test.add_argument("--unit", action="store_true", help="also run the unit test suite")
+    sub.add_parser("menu", aliases=["settings"], help="settings window (GTK 4): tune feel live, save wheel.toml")
     return parser
 
 
@@ -135,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     command = args.command or "run"
     if command == "run" and not hasattr(args, "no_wait"):
         args.no_wait = False
-    handlers = {"list": cmd_list, "calibrate": cmd_calibrate, "run": cmd_run, "test": cmd_test}
+    handlers = {"list": cmd_list, "calibrate": cmd_calibrate, "run": cmd_run, "test": cmd_test,
+                "menu": cmd_menu, "settings": cmd_menu}
     try:
         return handlers[command](args)
     except ConfigError as exc:

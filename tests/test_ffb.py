@@ -85,9 +85,20 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(choose_strategy({codes.FF_RUMBLE, codes.FF_PERIODIC, codes.FF_SINE}, s), Strategy.RUMBLE)
         self.assertEqual(choose_strategy({codes.FF_PERIODIC, codes.FF_SINE, codes.FF_CONSTANT}, s), Strategy.PERIODIC)
 
-    def test_lg4ff_style_wheel_gets_nothing(self):
-        # G29 / G27 under lg4ff: constant force + autocenter only.
-        self.assertEqual(choose_strategy({codes.FF_CONSTANT, codes.FF_AUTOCENTER}, FfbSettings()), Strategy.NONE)
+    def test_lg4ff_style_wheel_gets_synthesized_feel(self):
+        # G29 / G27 under lg4ff: constant force + autocenter only. No rumble
+        # strategy fits, so auto falls back to the synthesized constant feel
+        # (this used to be NONE before ffb_model existed).
+        lg4ff = {codes.FF_CONSTANT, codes.FF_AUTOCENTER}
+        self.assertEqual(choose_strategy(lg4ff, FfbSettings()), Strategy.CONSTANT)
+        self.assertEqual(choose_strategy({codes.FF_AUTOCENTER}, FfbSettings()), Strategy.NONE)
+        self.assertEqual(choose_strategy(lg4ff, FfbSettings(mode="rumble")), Strategy.NONE)
+
+    def test_rumble_wheels_keep_their_strategy(self):
+        caps = {codes.FF_RUMBLE, codes.FF_CONSTANT}
+        self.assertEqual(choose_strategy(caps, FfbSettings()), Strategy.RUMBLE)
+        self.assertEqual(choose_strategy(caps, FfbSettings(mode="constant")), Strategy.CONSTANT)
+        self.assertEqual(choose_strategy({codes.FF_RUMBLE}, FfbSettings(mode="constant")), Strategy.NONE)
 
     def test_periodic_needs_sine(self):
         self.assertEqual(choose_strategy({codes.FF_PERIODIC}, FfbSettings()), Strategy.NONE)
@@ -211,6 +222,86 @@ class WheelOutputTests(unittest.TestCase):
 
         out = WheelForceOutput(FakeWheel(set()), FfbSettings())
         self.assertIn("no evdev force feedback", out.describe())
+
+    def _g29(self, **feel):
+        from wheelbridge.ffb import WheelForceOutput
+        from wheelbridge.ffb_model import FeelSettings
+
+        wheel = FakeWheel({codes.FF_CONSTANT, codes.FF_AUTOCENTER, codes.FF_GAIN})
+        base = dict(self_center=0.5, damping=0.0, friction=0.0, vibration_from_rumble=0.5, update_ms=10, deadband=0.01)
+        settings = FfbSettings(autocenter=-1, feel=FeelSettings(**{**base, **feel}))
+        return wheel, WheelForceOutput(wheel, settings)
+
+    def test_constant_feel_uploads_one_effect_in_place(self):
+        wheel, out = self._g29()
+        self.assertIn("synthesized feel", out.describe())
+        self.assertIn("no rumble-like effect", out.describe())
+        out.update(1.0, 0.0)  # the rumble path stays idle on this wheel
+        self.assertEqual(wheel.uploads, [])
+        out.feel(0.4, 0.0, 0.0)  # turned right -> push left
+        effect = wheel.uploads[-1]
+        self.assertEqual(effect.type, codes.FF_CONSTANT)
+        self.assertEqual(effect.direction, 0x4000)
+        self.assertEqual(effect.u.ff_constant_effect.level, round(-0.2 * 0x7FFF))
+        self.assertEqual(effect.ff_replay.length, 0)  # until stopped
+        self.assertEqual(wheel.writes.count((codes.EV_FF, 5, 1)), 1)
+        out.feel(-0.4, 0.0, 0.010)
+        self.assertEqual(wheel.uploads[-1].id, 5)  # updated in place
+        self.assertGreater(wheel.uploads[-1].u.ff_constant_effect.level, 0)
+        self.assertEqual(wheel.writes.count((codes.EV_FF, 5, 1)), 1)  # play sent once
+
+    def test_constant_feel_rate_limit_and_deadband(self):
+        wheel, out = self._g29()
+        out.feel(0.4, 0.0, 0.0)
+        out.feel(-0.4, 0.0, 0.004)  # inside update_ms: not even computed
+        self.assertEqual(len(wheel.uploads), 1)
+        out.feel(0.401, 0.0, 0.010)  # moved, but the force by < deadband
+        self.assertEqual(len(wheel.uploads), 1)
+        out.feel(0.5, 0.0, 0.020)
+        self.assertEqual(len(wheel.uploads), 2)
+        self.assertAlmostEqual(out.next_deadline(0.02, 0.5, 0.0), 0.03)  # velocity still decaying
+        for i in range(3, 40):
+            out.feel(0.5, 0.0, i * 0.01)
+        self.assertIsNone(out.next_deadline(0.4, 0.5, 0.0))  # still, no rumble: idle
+        self.assertAlmostEqual(out.next_deadline(0.4, 0.5, 0.7), 0.40)  # rumble keeps ticking
+
+    def test_constant_feel_invert_and_vibration(self):
+        wheel, out = self._g29(constant_invert=True, self_center=0.0)
+        levels = []
+        for i in range(4):
+            out.feel(0.0, 1.0, i * 0.01)
+            levels.append(wheel.uploads[-1].u.ff_constant_effect.level)
+        self.assertEqual([lv > 0 for lv in levels], [True, False, True, False])  # inverted square wave
+        self.assertEqual({abs(lv) for lv in levels}, {round(0.5 * 0x7FFF)})
+
+    def test_clunk_reaches_the_rim(self):
+        wheel, out = self._g29(self_center=0.0, vibration_from_rumble=0.0)
+        out.feel(0.0, 0.0, 0.0)
+        out.clunk("upshift", 0.35, 0.25, 60, 250, 0.01)
+        self.assertIsNotNone(out.next_deadline(0.01, 0.0, 0.0))
+        out.feel(0.0, 0.0, 0.01)
+        self.assertEqual(wheel.uploads[-1].u.ff_constant_effect.level, round(0.35 * 0x7FFF))
+        out.feel(0.0, 0.0, 0.05)
+        self.assertLess(wheel.uploads[-1].u.ff_constant_effect.level, 0)  # rebound half
+        out.feel(0.0, 0.0, 0.08)
+        self.assertEqual(wheel.uploads[-1].u.ff_constant_effect.level, 0)  # over: back to zero
+
+    def test_live_reconfigure_switches_strategy_cleanly(self):
+        from dataclasses import replace
+
+        wheel, out = self._g29()
+        out.feel(0.4, 0.0, 0.0)
+        out.reconfigure(replace(out.settings, mode="off"))
+        self.assertEqual(out.strategy, "none")
+        self.assertIn((codes.EV_FF, 5, 0), wheel.writes)  # old effect stopped ...
+        self.assertEqual(wheel.erased, [5])  # ... and freed
+        out.feel(0.4, 0.0, 1.0)
+        self.assertEqual(len(wheel.uploads), 1)
+        out.reconfigure(replace(out.settings, mode="auto", gain=0.5))
+        self.assertIn((codes.EV_FF, codes.FF_GAIN, int(0.5 * 0xFFFF)), wheel.writes)
+        out.feel(0.4, 0.0, 2.0)
+        self.assertEqual(len(wheel.uploads), 2)
+        self.assertEqual(wheel.uploads[-1].id, -1)  # a fresh effect after the stop
 
     def test_write_errors_are_contained(self):
         from wheelbridge.ffb import WheelForceOutput

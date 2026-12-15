@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import codes
+from .ffb_model import FeelSettings
 from .mapping import (
     CenteredRange,
     Curve,
@@ -96,6 +97,9 @@ class SteeringConfig:
     invert: bool = False
     curve: Curve = field(default_factory=Curve)
     anti_deadzone: float = 0.0
+    # One-pole low-pass on the steering angle, in ms (0 = off). Applied in the
+    # Translator because it needs time; the mapping math stays stateless.
+    smoothing_ms: float = 0.0
     range: CenteredRange | None = None
 
     def settings(self, rotation_deg: float) -> SteeringSettings:
@@ -131,13 +135,15 @@ class ClutchConfig:
 @dataclass(frozen=True)
 class FfbSettings:
     enabled: bool = True
-    mode: str = "auto"  # auto | rumble | periodic | off
+    mode: str = "auto"  # auto | rumble | periodic | constant | off
     rumble_scale: float = 0.6
     weak_weight: float = 0.5
     periodic_period_ms: int = 50
     min_update_ms: int = 20
     gain: float = 1.0
     autocenter: float = 0.15  # 0..1; negative leaves the driver's setting alone
+    # Synthesized spring/damping/vibration for constant-force-only wheels.
+    feel: FeelSettings = field(default_factory=FeelSettings)
 
 
 @dataclass(frozen=True)
@@ -155,6 +161,13 @@ class StatusSettings:
 
 
 @dataclass(frozen=True)
+class ControlSettings:
+    # Unix socket the settings menu talks to. "" = $WHEELBRIDGE_SOCKET or
+    # $XDG_RUNTIME_DIR/wheelbridge.sock; "off" = no socket.
+    socket: str = ""
+
+
+@dataclass(frozen=True)
 class BridgeConfig:
     device: DeviceSettings = field(default_factory=DeviceSettings)
     calibration_file: Path | None = None
@@ -169,6 +182,7 @@ class BridgeConfig:
     ffb: FfbSettings = field(default_factory=FfbSettings)
     output: OutputSettings = field(default_factory=OutputSettings)
     status: StatusSettings = field(default_factory=StatusSettings)
+    control: ControlSettings = field(default_factory=ControlSettings)
     source: Path | None = None
 
     @property
@@ -354,6 +368,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         invert=st.bool("invert", False),
         curve=_curve(st),
         anti_deadzone=st.number("anti_deadzone", 0.0, 0.0, 0.9),
+        smoothing_ms=st.number("smoothing_ms", 0.0, 0.0, 200.0),
         range=steer_range,
     )
     st.finish()
@@ -462,6 +477,10 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
             brake_tap_ms=beh.integer("brake_tap_ms", 120, 10, 2000),
             brake_tap_strength=beh.number("brake_tap_strength", 0.35, 0.01, 1.0),
             tap_ms=beh.integer("tap_ms", 80, 10, 2000),
+            engage_clunk=beh.number("engage_clunk", 0.35, 0.0, 1.0),
+            grind_clunk=beh.number("grind_clunk", 0.25, 0.0, 1.0),
+            clunk_ms=beh.integer("clunk_ms", 60, 10, 500),
+            grind_ms=beh.integer("grind_ms", 250, 10, 2000),
         )
     except ValueError as exc:
         raise ConfigError(str(exc)) from None
@@ -487,8 +506,24 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
 
     ff = root.sub("ffb")
     ffb_mode = ff.string("mode", "auto").lower()
-    if ffb_mode not in ("auto", "rumble", "periodic", "off"):
-        raise ConfigError("ffb.mode must be auto, rumble, periodic or off")
+    if ffb_mode not in ("auto", "rumble", "periodic", "constant", "off"):
+        raise ConfigError("ffb.mode must be auto, rumble, periodic, constant or off")
+    fe = ff.sub("feel")
+    defaults = FeelSettings()
+    try:
+        feel = FeelSettings(
+            self_center=fe.number("self_center", defaults.self_center, 0.0, 1.0),
+            damping=fe.number("damping", defaults.damping, 0.0, 1.0),
+            friction=fe.number("friction", defaults.friction, 0.0, 1.0),
+            vibration_from_rumble=fe.number("vibration_from_rumble", defaults.vibration_from_rumble, 0.0, 1.0),
+            vibration_hz=fe.number("vibration_hz", defaults.vibration_hz, 1.0, 200.0),
+            constant_invert=fe.bool("constant_invert", defaults.constant_invert),
+            update_ms=fe.integer("update_ms", defaults.update_ms, 2, 100),
+            deadband=fe.number("deadband", defaults.deadband, 0.0, 0.2),
+        )
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    fe.finish()
     ffb = FfbSettings(
         enabled=ff.bool("enabled", True),
         mode=ffb_mode,
@@ -498,6 +533,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         min_update_ms=ff.integer("min_update_ms", 20, 0, 1000),
         gain=ff.number("gain", 1.0, 0.0, 1.0),
         autocenter=ff.number("autocenter", 0.15, -1.0, 1.0),
+        feel=feel,
     )
     ff.finish()
 
@@ -513,6 +549,10 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
     stat = root.sub("status")
     status = StatusSettings(interval_ms=stat.integer("interval_ms", 100, 0, 10000), file=stat.string("file", ""))
     stat.finish()
+
+    ctl = root.sub("control")
+    control = ControlSettings(socket=ctl.string("socket", ""))
+    ctl.finish()
     root.finish()
 
     config = BridgeConfig(
@@ -529,6 +569,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
         ffb=ffb,
         output=output,
         status=status,
+        control=control,
         source=source,
     )
     _check_roles(config, roles)
@@ -551,21 +592,31 @@ def _check_roles(config: BridgeConfig, roles: set[str]) -> None:
             )
 
 
-def load_config(path: Path) -> BridgeConfig:
+def read_config_data(path: Path) -> dict[str, Any]:
+    """The raw TOML tables. The live-settings path keeps these, so a value
+    changed from the menu is validated by the very same :func:`parse_config`."""
     try:
         with path.open("rb") as handle:
-            data = tomllib.load(handle)
+            return tomllib.load(handle)
     except FileNotFoundError:
         raise ConfigError(f"config file {path} not found; copy wheel.toml from the project or pass --config") from None
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: TOML syntax error: {exc}") from None
+
+
+def config_from_data(data: dict[str, Any], path: Path | None) -> BridgeConfig:
+    """parse_config + the calibration overlay, as ``load_config`` does."""
     try:
-        config = parse_config(data, source=path.resolve())
+        config = parse_config(data, source=path.resolve() if path else None)
     except ConfigError as exc:
-        raise ConfigError(f"{path}: {exc}") from None
+        raise ConfigError(f"{path}: {exc}" if path else str(exc)) from None
     if config.calibration_file and config.calibration_file.exists():
         config = apply_calibration(config, load_calibration(config.calibration_file))
     return config
+
+
+def load_config(path: Path) -> BridgeConfig:
+    return config_from_data(read_config_data(path), path)
 
 
 # --------------------------------------------------------------------------- calibration file

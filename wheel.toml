@@ -41,10 +41,18 @@ deadzone_deg = 0.5
 invert = false
 curve = "linear"            # "linear" or "gamma"
 gamma = 1.0                 # with "gamma": >1 = gentler around centre
-# The title applies its own stick dead zone (larp documents 0.24). Raising
-# this towards 0.20-0.24 makes the first degrees of wheel turn the car.
-# Try it in game; 0 sends the plain angle.
-anti_deadzone = 0.0
+# The title applies its own stick dead zone (larp documents 0.24): without
+# help the first ~40° of wheel (at lock 360) do nothing, then the car
+# suddenly turns. That reads as "loose". 0.18 starts the stick just under the
+# game's dead zone, so the first degrees already turn the car while the very
+# centre stays calm. Dead near centre: raise towards 0.22. Darty / twitchy
+# on the straight: lower towards 0.12. 0 sends the plain angle.
+anti_deadzone = 0.18
+# One-pole low-pass on the steering angle, time constant in ms (0 = off).
+# Rounds off sensor jitter and the staircase of a fast turn. 12 ms adds less
+# lag than one 60 fps frame (16.7 ms); above ~25 ms the car starts to feel
+# like it follows the wheel late.
+smoothing_ms = 12
 # range = [min, centre, max]   # raw values; normally from calibration.json
 
 [throttle]                  # -> right trigger (RT): gas
@@ -66,6 +74,8 @@ gamma = 1.3
 axis = "ABS_Y"              # "" if you have no clutch pedal
 deadzone = 0.03
 saturation = 0.97
+curve = "linear"            # only shapes the reading against `threshold`
+gamma = 1.0
 # "gate":   the clutch gates the simulated shifter (with shifter.require_clutch)
 # "button": past `threshold` it holds `button` (e.g. "HANDBRAKE" for a clutch-kick feel)
 # "none":   read and shown, otherwise unused
@@ -77,14 +87,22 @@ keys = []                   # wheel buttons that also count as "clutch in"
 [shifter]
 # SIMULATED gear only. The game's gearbox is automatic and cannot be shifted
 # from outside; see README "Transmission". The simulated gear shows in the
-# status line and can fire the [shifter.actions] below.
+# status line, fires the [shifter.actions] below and (on a G29) the clunk /
+# grind pulses on the rim from [shifter.behaviour].
 mode = "both"               # none | hpattern | sequential | both
 gears = 6
-require_clutch = false      # H-pattern shifts need the clutch (grind otherwise)
-sequential_needs_clutch = false
+# Manual like a real car: a shift without the clutch pedal past
+# clutch.threshold grinds. H-pattern: the box drops to N; press the clutch
+# with the lever still in the gate and it slots in. Paddles: the shift does
+# not happen. Needs clutch.mode = "gate" and a clutch axis.
+require_clutch = true       # H-pattern shifts need the clutch
+sequential_needs_clutch = true   # paddle shifts need the clutch too
 sequential_reverse = true   # paddle down from N goes to R
 
-[shifter.hpattern]          # Logitech Driving Force Shifter on a G29
+# The Driving Force Shifter plugs into the G29 base, and its gates are
+# buttons on the wheel's own event device (no separate USB device, no
+# [[device.extra]] needed).
+[shifter.hpattern]
 gear1 = "BTN_JOY12"
 gear2 = "BTN_JOY13"
 gear3 = "BTN_JOY14"
@@ -113,6 +131,11 @@ neutral_cuts_throttle = false # in simulated N the throttle does nothing
 brake_tap_ms = 120
 brake_tap_strength = 0.35
 tap_ms = 80
+# Felt in the rim (synthesized feel, [ffb.feel]); 0 turns a pulse off.
+engage_clunk = 0.35           # jolt + rebound when a gear goes in
+grind_clunk = 0.25            # buzz when a shift grinds (no clutch)
+clunk_ms = 60
+grind_ms = 250
 
 [buttons]
 # wheel button = pad target (or a list of them). Targets:
@@ -141,16 +164,39 @@ tap_ms = 80
 passthrough = true          # wheel hat (ABS_HAT0X/Y) -> pad D-pad
 
 [ffb]
-# Forwards the game's pad rumble (two motor levels, all the game sends) to
-# the wheel. NOT road-feel force feedback; see README.
+# The game sends only pad rumble (two motor levels). Wheels with native
+# rumble/sine get that forwarded; constant-force-only wheels (G29, G27:
+# lg4ff) get the synthesized feel in [ffb.feel]. See README "Force feedback".
 enabled = true
-mode = "auto"               # auto | rumble | periodic | off
-rumble_scale = 0.6
+# auto:     native rumble, else FF_PERIODIC sine, else synthesized feel
+# constant: synthesized feel even on wheels that have rumble
+mode = "auto"               # auto | rumble | periodic | constant | off
+rumble_scale = 0.6          # native rumble / sine strength
 weak_weight = 0.5           # weight of the high-frequency motor
 periodic_period_ms = 50     # sine period when rendered as FF_PERIODIC
-min_update_ms = 20
-gain = 1.0                  # wheel FF_GAIN
-autocenter = 0.15           # centring spring 0..1; -1 leaves the driver's setting
+min_update_ms = 20          # native rumble / sine re-upload limit
+gain = 1.0                  # wheel FF_GAIN: scales everything below
+autocenter = 0.15           # the wheel's own centring spring 0..1; -1 leaves the driver's setting
+
+[ffb.feel]
+# Synthesized force feedback for constant-force-only wheels: all of it is
+# one FF_CONSTANT effect, so values add up (clipped at 1 = the wheel's full
+# force, G29 ~2 Nm). It knows the wheel's angle and speed and the game's
+# rumble, nothing about the car's speed or grip.
+# Loose / light:   raise self_center (and damping a little)
+# Heavy / tiring:  lower self_center
+# Twitchy:         raise damping. Feels like wading through mud: lower it.
+# Chatters / oscillates at centre: lower damping, or raise update_ms is NOT
+# the fix (slower updates make it worse). If the wheel pushes AWAY from the
+# centre and sits at the lock, the sign is wrong: set constant_invert = true.
+self_center = 0.40          # spring to centre at full lock (adds to autocenter)
+damping = 0.30              # resistance at a brisk 4 lock-widths/s
+friction = 0.06             # constant resistance while turning; hides gear cogging
+vibration_from_rumble = 0.35   # game rumble -> rim shake amplitude (0 = off)
+vibration_hz = 45           # shake frequency; snapped to what update_ms can draw (10 ms -> 50 Hz)
+constant_invert = false     # flip the force direction (see above)
+update_ms = 10              # force update period: 100 updates/s at most
+deadband = 0.01             # skip updates smaller than this (keeps USB quiet when steady)
 
 [output]
 # The identity SDL/Wine map to an XInput pad. Change only if you know why.
@@ -162,3 +208,8 @@ version = "0110"
 [status]
 interval_ms = 100           # terminal status line refresh; 0 disables it
 file = ""                   # e.g. "/run/user/1000/wheelbridge.status" for waybar
+
+[control]
+# Unix socket `wheelbridge menu` uses to change settings while you drive.
+# "" = $WHEELBRIDGE_SOCKET or $XDG_RUNTIME_DIR/wheelbridge.sock; "off" = none.
+socket = ""
