@@ -488,15 +488,16 @@ off; use `status.file` instead.
 LarpWheel is free and MIT-licensed. If it makes your driving nights better,
 you can help keep it going — a coffee, a bug report, or a PR all count.
 
-- **Ko-fi:** [ADD YOUR KO-FI LINK HERE]  <!-- replace with https://ko-fi.com/<name> -->
-- **GitHub Sponsors:** use the "Sponsor" button in the repo header  <!-- set `github:` username in .github/FUNDING.yml -->
+- **Ko-fi / GitHub Sponsors:** the Sponsor button in the repo header (and the
+  links in `.github/FUNDING.yml`) — support links will be listed here as soon
+  as they're set up.
 - **Reports and ideas:** open an [issue](../../issues) — wheel model, game
   log lines and the relevant `wheel.toml` section help a lot.
 
 ## Tests
 
 ```sh
-/usr/bin/python3 -m unittest discover -s tests -t .     # 245 tests, no hardware, ~0.3 s
+/usr/bin/python3 -m unittest discover -s tests -t .     # 256 tests, no hardware, ~0.3 s
 /usr/bin/python3 -m pytest                               # same tests, if pytest is installed
 ./larpwheel.sh test --unit                             # self-test + unit tests
 ```
