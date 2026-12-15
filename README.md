@@ -595,6 +595,14 @@ larpwheel.sh   runs /usr/bin/python3 -m larpwheel
 tests/           unittest suite
 ```
 
+## Disclaimer
+
+LarpWheel is an independent, unofficial project. It is **not affiliated with, endorsed by or sponsored by**
+Rockstar Games or Take-Two Interactive. Grand Theft Auto and its logos are trademarks of their respective
+owners; names are used only to say what the tool works with. LarpWheel includes no game files, assets or
+engine code — it only reads standard Linux input devices and creates a standard virtual gamepad. You still
+need your own legally obtained copy of the game to play it.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
