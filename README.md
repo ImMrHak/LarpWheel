@@ -15,7 +15,7 @@ Free and open source. Runs on your own Linux PC.
 [![Linux](https://img.shields.io/badge/Linux-evdev%20%7C%20uinput-111827?logo=linux&logoColor=white)](#requirements)
 [![Windows](https://img.shields.io/badge/Windows-in%20progress-0078D6?logo=windows&logoColor=white)](#compatibility)
 
-**[Download](https://github.com/ImMrHak/LarpWheel/releases/latest)** · **[Quick start](#quick-start)** · **[Feel & tuning](#feel-weighted-not-loose)** · **[Transmission](#transmission-read-this)** · **[Force feedback](#force-feedback)** · **[Support](#support)**
+**[Download](https://github.com/ImMrHak/LarpWheel/releases/latest)** · **[Quick start](#quick-start)** · **[Feel & tuning](#feel-weighted-not-loose)** · **[Transmission](#transmission-read-this)** · **[Force feedback](#force-feedback)** · **[Changelog](CHANGELOG.md)** · **[Support](#support)**
 
 </div>
 
