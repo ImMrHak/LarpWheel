@@ -34,7 +34,7 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(config.shifter.hpattern_gates[("wheel", codes.BTN_TRIGGER_HAPPY1 + 2)], REVERSE)
         self.assertEqual(config.shifter.hpattern_gates[("wheel", 0x12C)], 1)
         self.assertEqual(config.buttons[("wheel", codes.BTN_TRIGGER)], ("A",))
-        self.assertEqual(config.actions.action_for(ShiftKind.DOWNSHIFT).kind, "brake_tap")
+        self.assertEqual(config.actions.action_for(ShiftKind.DOWNSHIFT).kind, "none")
         self.assertEqual((config.output.vendor, config.output.product), (0x045E, 0x028E))
         self.assertEqual(config.calibration_file, TEMPLATE.parent / "calibration.json")
 
@@ -108,6 +108,8 @@ class FeelAndManualKeyTests(unittest.TestCase):
         self.assertEqual(config.steering.anti_deadzone, 0.22)
         self.assertFalse(config.actions.neutral_cuts_throttle)
         self.assertTrue(config.actions.neutral_handbrake)
+        self.assertEqual(config.actions.neutral_handbrake_delay_ms, 400)
+        self.assertEqual(config.actions.overgear_from, 3)
         self.assertTrue(config.actions.clutch_cuts_throttle)
         self.assertEqual(config.actions.engine_brake, 0.08)
         self.assertEqual(config.clutch.slip, 0.2)

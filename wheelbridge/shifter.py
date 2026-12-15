@@ -263,6 +263,14 @@ class ShiftActions:
     # (the engine revs) while holding the handbrake, instead of cutting the
     # throttle: the car stays put like a real car with the clutch down.
     neutral_handbrake: bool = False
+    # How long N / the held-in clutch must last before the handbrake holds.
+    # Without it every shift (clutch dipped, lever through N) grabbed the
+    # handbrake and slowed the car. 0 = at once.
+    neutral_handbrake_delay_ms: int = 0
+    # Gears from this number up pull nothing while the car is (estimated)
+    # stationary: launching straight into a high gear stalls instead of
+    # driving off. 0 = off.
+    overgear_from: int = 0
     brake_tap_ms: int = 120
     brake_tap_strength: float = 0.35
     tap_ms: int = 80
@@ -288,6 +296,10 @@ class ShiftActions:
                 raise ValueError("shifter.behaviour.gear_throttle values must be 0..1")
         if not 0.0 <= self.engine_brake <= 0.5:
             raise ValueError("shifter.behaviour.engine_brake must be 0..0.5")
+        if self.neutral_handbrake_delay_ms < 0:
+            raise ValueError("shifter.behaviour.neutral_handbrake_delay_ms must be >= 0")
+        if not 0 <= self.overgear_from <= 10:
+            raise ValueError("shifter.behaviour.overgear_from must be 0..10")
 
     def throttle_cap(self, gear: int) -> float:
         """Most throttle stick (0..1) this forward gear may output."""

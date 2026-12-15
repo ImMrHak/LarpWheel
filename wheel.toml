@@ -124,7 +124,7 @@ down = "BTN_PINKIE"
 # What the game receives on each simulated shift:
 #   "none" | "brake_tap" (short LT pulse) | "tap:<TARGET>" (short button press)
 upshift = "none"
-downshift = "brake_tap"     # a short brake pulse, the nearest thing to engine braking
+downshift = "none"           # was "brake_tap": it braked the car on every downshift
 reverse = "none"
 neutral = "none"
 engage = "none"             # back into the gear just left (2 -> N -> 2)
@@ -146,6 +146,12 @@ engine_brake = 0.08
 # sitting with the clutch down and blipping the gas. In gear with the clutch
 # out the drive is normal.
 neutral_handbrake = true
+# Wait this long in N / clutch held in before the handbrake holds, so a quick
+# shift (clutch dip, lever through N) never grabs the brake mid-corner.
+neutral_handbrake_delay_ms = 400
+# Launching straight into gear 3 or higher from a standstill stalls: no pull
+# until the car is rolling (shift up through the gears instead). 0 = off.
+overgear_from = 3
 brake_tap_ms = 120
 brake_tap_strength = 0.35
 tap_ms = 80

@@ -284,19 +284,26 @@ The shifter layer is a *simulation* that makes the hardware feel connected:
   drives LT, because the game reverses on the brake trigger.
 * **The box actually drives the car** (all on in the shipped `wheel.toml`):
   `neutral_handbrake` (true) makes neutral and the held-in clutch feel real:
+  after `neutral_handbrake_delay_ms` (400) in N or with the clutch held in,
   the throttle passes through so the engine revs while the handbrake button
   is held, so the car stays put like standing with the clutch down and
-  blipping the gas (set it off and `neutral_cuts_throttle = true` cuts the
-  throttle instead); `clutch.slip` (0.2) makes the pedal below the bite point
-  a slip range, so easing it out launches progressively; `engine_brake`
-  (0.08) drags like engine braking coasting in gear (1st most, top gear a
-  sixth); and `gear_throttle` lists the most throttle each forward gear may
-  get (`[0.35, 0.50, 0.65, 0.80, 0.90, 1.00]`: a low gear only unlocks part
-  of the engine, shifting up unlocks the rest). Without them the shifter is
-  only a status display and the game's automatic box pulls the car in every
-  gear. Reverse needs the clutch to engage (otherwise it grinds and stays in
-  N, where the handbrake holds the revving car); once in R the throttle
-  drives the brake trigger and reverses the car.
+  blipping the gas. The delay is what keeps a quick shift (clutch dip, lever
+  through N) from grabbing the handbrake and braking the car mid-gear-change
+  (set it 0 to hold at once, or turn neutral_handbrake off and
+  `neutral_cuts_throttle = true` to cut the throttle instead); `clutch.slip`
+  (0.2) makes the pedal below the bite point a slip range, so easing it out
+  launches progressively; `engine_brake` (0.08) drags like engine braking
+  coasting in gear (1st most, top gear a sixth); `overgear_from = 3` stalls
+  a high gear engaged from a standstill (no pull until the car is rolling in
+  a lower gear; the bridge estimates speed from what it sends the game);
+  and `gear_throttle` lists the most throttle each forward gear may get
+  (`[0.35, 0.50, 0.65, 0.80, 0.90, 1.00]`: a low gear only unlocks part of
+  the engine, shifting up unlocks the rest). `downshift` is `none`: the old
+  `brake_tap` braked the car on every downshift. Without these the shifter
+  is only a status display and the game's automatic box pulls the car in
+  every gear. Reverse needs the clutch to engage (otherwise it grinds and
+  stays in N, where the handbrake holds the revving car); once in R the
+  throttle drives the brake trigger and reverses the car.
 
 The simulated gear appears in the status line and the log, always marked
 "(sim)" / "simulated". The status line also counts the shifts: `shifts N`

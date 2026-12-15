@@ -308,6 +308,69 @@ class ShifterPipelineTests(unittest.TestCase):
         self.assertEqual(t.telemetry().shifts, 2)
         self.assertEqual(t.telemetry().grinds, 1)
 
+    def test_neutral_handbrake_waits_out_a_shift(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "neutral_handbrake": True,
+                                         "neutral_handbrake_delay_ms": 350}}}
+        t = make(cfg)                                   # in N
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored
+        state = t.frame(0.0)
+        self.assertNotIn("A", state.buttons)            # not held yet
+        self.assertEqual(state.rt, 0)                   # brief: drive cut, no rev
+        state = t.frame(0.4)                            # dwell passed
+        self.assertIn("A", state.buttons)               # handbrake holds
+        self.assertEqual(state.rt, 255)                 # engine revs
+
+    def test_shift_dip_does_not_grab_the_handbrake(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"],
+                                         "clutch_cuts_throttle": True, "neutral_handbrake": True,
+                                         "neutral_handbrake_delay_ms": 350,
+                                         "gear_throttle": [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)  # clutch out
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle
+        t.frame(0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.05)   # dip the clutch
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.05)         # through N
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.05)         # into 2nd
+        mid = t.frame(0.05)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.1)  # clutch out again
+        after = t.frame(0.15)
+        self.assertEqual(t.telemetry().gear, "2")
+        self.assertNotIn("A", mid.buttons)              # no handbrake mid-shift
+        self.assertNotIn("A", after.buttons)
+
+    def test_overgear_stalls_from_rest(self):
+        cfg = {"shifter": {**MANUAL["shifter"],
+                           "behaviour": {"overgear_from": 3,
+                                         "gear_throttle": [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE3, 1, 0.0)          # straight into 3rd
+        self.assertEqual(t.telemetry().gear, "3")
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored
+        self.assertEqual(t.frame(0.0).rt, 0)            # high gear from rest: no pull
+
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)
+        now = 0.0
+        for _ in range(30):                             # 3 s rolling in 1st
+            t.frame(now)
+            now += 0.1
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, now)
+        t.feed(W, codes.EV_KEY, GATE1, 0, now)
+        t.feed(W, codes.EV_KEY, GATE3, 1, now)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, now)
+        self.assertEqual(t.telemetry().gear, "3")
+        self.assertEqual(t.frame(now + 0.01).rt, 166)   # rolling: 3rd pulls, capped 65%
+
 
 GATE3 = 0x12E
 PADDLE_UP, PADDLE_DOWN = codes.BTN_TOP2, codes.BTN_PINKIE

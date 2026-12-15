@@ -160,6 +160,8 @@ class Translator:
         self._drive_load = 0.0  # pedal effort for the FFB weight, 0..1
         self._shifts = 0  # gears engaged so far (any direction)
         self._grinds = 0  # shifts refused for want of the clutch
+        self._motion = 0.0  # synthetic 0..1 speed estimate for overgear_from
+        self._disengaged_since: float | None = None  # when N / clutch-in began
         self._steer_filter = LowPass(config.steering.smoothing_ms)
         self._last_frame: float | None = None
 
@@ -228,6 +230,7 @@ class Translator:
     # -- output --------------------------------------------------------------
 
     def frame(self, now: float) -> PadState:
+        dt = 0.0 if self._last_frame is None else max(0.0, min(0.25, now - self._last_frame))
         self._pulses = [p for p in self._pulses if p.until > now]
         self._last_frame = now
         cfg = self.config
@@ -243,7 +246,22 @@ class Translator:
             self._drive_load = max(throttle, brake)
             engagement = self._clutch_engagement() if cfg.actions.clutch_cuts_throttle else 1.0
             in_neutral = gear == NEUTRAL
-            if cfg.actions.neutral_handbrake and (in_neutral or engagement <= 0.0):
+            disengaged = in_neutral or engagement <= 0.0
+            # The handbrake hold waits out neutral_handbrake_delay_ms: a shift
+            # dips the clutch and passes through N, and grabbing the handbrake
+            # for that moment braked the car on every gear change.
+            if disengaged:
+                if self._disengaged_since is None:
+                    self._disengaged_since = now
+            else:
+                self._disengaged_since = None
+            hold = (
+                cfg.actions.neutral_handbrake
+                and disengaged
+                and self._disengaged_since is not None
+                and now - self._disengaged_since >= cfg.actions.neutral_handbrake_delay_ms / 1000.0
+            )
+            if hold:
                 # Neutral, or the clutch held fully in: the engine answers the
                 # throttle (revs) while the handbrake holds the car, like a
                 # standing car with the clutch down. No drive reaches the road.
@@ -259,12 +277,21 @@ class Translator:
                     brake *= engagement
                     throttle *= engagement
                 if in_neutral:
-                    if cfg.actions.neutral_cuts_throttle:
+                    if cfg.actions.neutral_cuts_throttle or cfg.actions.neutral_handbrake:
                         throttle = 0.0
                 elif gear >= 1:
-                    # A low gear only gets part of the engine; shifting up unlocks
-                    # the rest, so the shifter actually drives the car.
-                    throttle = min(throttle, cfg.actions.throttle_cap(gear))
+                    if (
+                        cfg.actions.overgear_from > 0
+                        and gear >= cfg.actions.overgear_from
+                        and self._motion < 0.15
+                    ):
+                        # A high gear engaged from a standstill would stall:
+                        # no pull until the car is rolling in a lower gear.
+                        throttle = 0.0
+                    else:
+                        # A low gear only gets part of the engine; shifting up
+                        # unlocks the rest, so the shifter drives the car.
+                        throttle = min(throttle, cfg.actions.throttle_cap(gear))
                     # Coasting in gear drags the engine (low gears most).
                     if cfg.actions.engine_brake > 0.0 and throttle < 0.02 and engagement > 0.5:
                         brake = max(brake, cfg.actions.engine_brake_for(gear, cfg.shifter.gears))
@@ -281,6 +308,11 @@ class Translator:
         for pulse in self._pulses:
             brake = max(brake, pulse.brake)
             targets.update(pulse.targets)
+
+        # Synthetic speed for overgear_from: the game exposes no speed, so the
+        # bridge integrates what it sends - drive builds it, drag and braking
+        # bleed it. Only the "is it rolling" threshold relies on it.
+        self._motion = min(1.0, max(0.0, self._motion + dt * (0.9 * throttle - 0.35 * self._motion - 1.2 * brake)))
 
         hat_x = self.hat[codes.ABS_HAT0X] if cfg.dpad_passthrough else 0
         hat_y = self.hat[codes.ABS_HAT0Y] if cfg.dpad_passthrough else 0
