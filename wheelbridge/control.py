@@ -126,6 +126,8 @@ SETTINGS: tuple[Setting, ...] = (
             lambda c: c.actions.clutch_cuts_throttle, help="clutch pedal down = no drive, like a real manual"),
     Setting("shifter.behaviour.engine_brake", "float", SHIFTER, "Engine braking (1st gear)", lambda c: c.actions.engine_brake,
             0.0, 0.3, 0.01, 2, help="brake drag coasting in gear; higher gears drag less"),
+    Setting("shifter.behaviour.neutral_handbrake", "bool", SHIFTER, "Neutral revs on handbrake",
+            lambda c: c.actions.neutral_handbrake, help="neutral or clutch held in: throttle revs, handbrake holds the car"),
     Setting("shifter.behaviour.brake_tap_ms", "int", SHIFTER, "Downshift brake tap (ms)", lambda c: c.actions.brake_tap_ms,
             10, 500, 5, 0),
     Setting("shifter.behaviour.brake_tap_strength", "float", SHIFTER, "Downshift brake tap strength",

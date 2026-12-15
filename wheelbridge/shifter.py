@@ -259,6 +259,10 @@ class ShiftActions:
     # Engine braking in gear with the throttle released: brake strength in
     # first gear (0..0.5); higher gears scale down from it. 0 = off.
     engine_brake: float = 0.0
+    # In neutral, or with the clutch held fully in, pass the throttle through
+    # (the engine revs) while holding the handbrake, instead of cutting the
+    # throttle: the car stays put like a real car with the clutch down.
+    neutral_handbrake: bool = False
     brake_tap_ms: int = 120
     brake_tap_strength: float = 0.35
     tap_ms: int = 80

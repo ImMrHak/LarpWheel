@@ -266,6 +266,48 @@ class ShifterPipelineTests(unittest.TestCase):
         self.assertGreater(lt2, 0)
         self.assertLess(lt2, lt1)                       # 2nd drags less
 
+    def test_neutral_revs_with_handbrake(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"], "neutral_handbrake": True}}}
+        t = make(cfg)                                   # lever out = N
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored
+        state = t.frame(0.0)
+        self.assertEqual(t.telemetry().gear, "N")
+        self.assertEqual(state.rt, 255)                 # engine revs: throttle passes
+        self.assertIn("A", state.buttons)               # handbrake holds the car
+
+    def test_clutch_held_in_gear_revs_with_handbrake(self):
+        cfg = {"shifter": {**SHIFTER["shifter"],
+                           "behaviour": {**SHIFTER["shifter"]["behaviour"],
+                                         "clutch_cuts_throttle": True, "neutral_handbrake": True,
+                                         "gear_throttle": [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]}}}
+        t = make(cfg)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # into 1st
+        t.feed(W, codes.EV_ABS, codes.ABS_Z, 0, 0.0)    # throttle floored
+        state = t.frame(0.0)
+        self.assertEqual(t.telemetry().gear, "1")
+        self.assertEqual(state.rt, 255)                 # revs, no drive
+        self.assertIn("A", state.buttons)               # handbrake held
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 255, 0.0)  # release the clutch
+        state = t.frame(0.0)
+        self.assertNotIn("A", state.buttons)            # handbrake off
+        self.assertEqual(state.rt, 89)                  # 1st gear cap 0.35
+
+    def test_shift_and_grind_counters(self):
+        t = make(SHIFTER)                               # require_clutch
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # no clutch: grind
+        self.assertEqual(t.telemetry().grinds, 1)
+        self.assertEqual(t.telemetry().shifts, 0)
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.0)
+        t.feed(W, codes.EV_ABS, codes.ABS_Y, 0, 0.0)    # clutch in
+        t.feed(W, codes.EV_KEY, GATE1, 1, 0.0)          # engage 1
+        self.assertEqual(t.telemetry().shifts, 1)
+        t.feed(W, codes.EV_KEY, GATE1, 0, 0.0)
+        t.feed(W, codes.EV_KEY, GATE2, 1, 0.0)          # upshift to 2
+        self.assertEqual(t.telemetry().shifts, 2)
+        self.assertEqual(t.telemetry().grinds, 1)
+
 
 GATE3 = 0x12E
 PADDLE_UP, PADDLE_DOWN = codes.BTN_TOP2, codes.BTN_PINKIE

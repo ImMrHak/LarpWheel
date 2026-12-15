@@ -283,20 +283,26 @@ The shifter layer is a *simulation* that makes the hardware feel connected:
 * `reverse_swaps_pedals` (default on): in simulated R, the throttle pedal
   drives LT, because the game reverses on the brake trigger.
 * **The box actually drives the car** (all on in the shipped `wheel.toml`):
-  `neutral_cuts_throttle` cuts the throttle in simulated N; `clutch_cuts_throttle`
-  cuts it while the clutch pedal is down (drive disengaged — clutch in and
-  throttle does nothing, like a real manual); `clutch.slip` (0.2) makes the
-  pedal below the bite point a slip range instead of an on/off cut, so
-  easing it out launches progressively; `engine_brake` (0.08) drags like
-  engine braking when coasting in gear (1st most, top gear a sixth of it);
-  and `gear_throttle` lists the most throttle each forward gear may get
-  (`[0.35, 0.50, 0.65, 0.80, 0.90, 1.00]`: a low gear only unlocks part of the
-  engine, shifting up unlocks the rest). Without them the shifter is only a
-  status display and the game's automatic box pulls the car in every gear.
+  `neutral_handbrake` (true) makes neutral and the held-in clutch feel real:
+  the throttle passes through so the engine revs while the handbrake button
+  is held, so the car stays put like standing with the clutch down and
+  blipping the gas (set it off and `neutral_cuts_throttle = true` cuts the
+  throttle instead); `clutch.slip` (0.2) makes the pedal below the bite point
+  a slip range, so easing it out launches progressively; `engine_brake`
+  (0.08) drags like engine braking coasting in gear (1st most, top gear a
+  sixth); and `gear_throttle` lists the most throttle each forward gear may
+  get (`[0.35, 0.50, 0.65, 0.80, 0.90, 1.00]`: a low gear only unlocks part
+  of the engine, shifting up unlocks the rest). Without them the shifter is
+  only a status display and the game's automatic box pulls the car in every
+  gear. Reverse needs the clutch to engage (otherwise it grinds and stays in
+  N, where the handbrake holds the revving car); once in R the throttle
+  drives the brake trigger and reverses the car.
 
 The simulated gear appears in the status line and the log, always marked
-"(sim)" / "simulated". The car's RPM and real gear are whatever the game's
-automatic box decides.
+"(sim)" / "simulated". The status line also counts the shifts: `shifts N`
+(gears engaged so far, any direction) and `(M grind)` when shifts were
+refused for want of the clutch; each shift log line is numbered `shift #N`.
+The car's RPM and real gear are whatever the game's automatic box decides.
 
 ## Force feedback
 

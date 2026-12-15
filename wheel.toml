@@ -135,12 +135,17 @@ reverse_swaps_pedals = true   # in simulated R the throttle drives LT (the game 
 # A manual that actually drives the car: N gives no throttle, the clutch
 # pedal disconnects the drive, and each forward gear unlocks part of the
 # engine (gear_throttle, index 0 = gear 1) so shifting up matters.
-neutral_cuts_throttle = true  # in simulated N the throttle does nothing
+neutral_cuts_throttle = false # in simulated N the throttle does nothing (cut); off when neutral_handbrake revs
 clutch_cuts_throttle = true   # clutch pedal down = no drive, like a real manual
 gear_throttle = [0.35, 0.50, 0.65, 0.80, 0.90, 1.00]
 # Coasting in gear with the throttle released drags the engine: brake in 1st
 # gear (0..0.5), less in each higher gear (6th gets a sixth of it).
 engine_brake = 0.08
+# Neutral or clutch held fully in: the throttle passes through so the engine
+# revs, and the handbrake button is held so the car stays put - the feel of
+# sitting with the clutch down and blipping the gas. In gear with the clutch
+# out the drive is normal.
+neutral_handbrake = true
 brake_tap_ms = 120
 brake_tap_strength = 0.35
 tap_ms = 80

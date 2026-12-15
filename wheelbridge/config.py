@@ -493,6 +493,7 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> BridgeConf
             clutch_cuts_throttle=beh.bool("clutch_cuts_throttle", False),
             gear_throttle=_gear_throttle(beh),
             engine_brake=beh.number("engine_brake", 0.0, 0.0, 0.5),
+            neutral_handbrake=beh.bool("neutral_handbrake", False),
             brake_tap_ms=beh.integer("brake_tap_ms", 120, 10, 2000),
             brake_tap_strength=beh.number("brake_tap_strength", 0.35, 0.01, 1.0),
             tap_ms=beh.integer("tap_ms", 80, 10, 2000),

@@ -24,6 +24,7 @@ from .mapping import (
     apply_centered_deadzone,
     apply_curve,
     clamp,
+    expand_target,
     normalize_centered,
     pedal_to_unit,
     steering_angle_deg,
@@ -37,6 +38,7 @@ from .shifter import (
     ShifterMode,
     ShifterModel,
     ShiftEvent,
+    ShiftKind,
     gear_label,
 )
 
@@ -123,6 +125,8 @@ class Telemetry:
     clutch_engaged: bool
     gear: str
     shifter_active: bool
+    shifts: int = 0
+    grinds: int = 0
 
 
 # While the steering filter is still converging, ask the loop for a frame at
@@ -154,6 +158,8 @@ class Translator:
         self._clutch_engaged = False
         self._clutch_press = 0.0  # pedal travel past the top, 0..1
         self._drive_load = 0.0  # pedal effort for the FFB weight, 0..1
+        self._shifts = 0  # gears engaged so far (any direction)
+        self._grinds = 0  # shifts refused for want of the clutch
         self._steer_filter = LowPass(config.steering.smoothing_ms)
         self._last_frame: float | None = None
 
@@ -231,35 +237,45 @@ class Translator:
 
         throttle = self._pedal(cfg.throttle, self.axes.throttle)
         brake = self._pedal(cfg.brake, self.axes.brake)
+        hold_handbrake = False
         if self._shifter_active:
             gear = self.shifter.gear
             self._drive_load = max(throttle, brake)
-            if gear == REVERSE and cfg.actions.reverse_swaps_pedals:
-                # The title reverses on the brake trigger; with the simulated
-                # box in R the throttle pedal drives backwards.
-                brake, throttle = max(brake, throttle), 0.0
-            engagement = 1.0
-            if cfg.actions.clutch_cuts_throttle:
-                # Clutch pedal down = drive disengaged; releasing it through
-                # clutch.slip lets the drive in progressively, like a launch.
-                engagement = self._clutch_engagement()
-                brake *= engagement
-                throttle *= engagement
-            if gear == NEUTRAL and cfg.actions.neutral_cuts_throttle:
-                throttle = 0.0
-            elif gear >= 1:
-                # A low gear only gets part of the engine; shifting up unlocks
-                # the rest, so the shifter actually drives the car.
-                throttle = min(throttle, cfg.actions.throttle_cap(gear))
-                # Coasting in gear drags the engine (low gears most).
-                if cfg.actions.engine_brake > 0.0 and throttle < 0.02 and engagement > 0.5:
-                    brake = max(brake, cfg.actions.engine_brake_for(gear, cfg.shifter.gears))
+            engagement = self._clutch_engagement() if cfg.actions.clutch_cuts_throttle else 1.0
+            in_neutral = gear == NEUTRAL
+            if cfg.actions.neutral_handbrake and (in_neutral or engagement <= 0.0):
+                # Neutral, or the clutch held fully in: the engine answers the
+                # throttle (revs) while the handbrake holds the car, like a
+                # standing car with the clutch down. No drive reaches the road.
+                hold_handbrake = True
+            else:
+                if gear == REVERSE and cfg.actions.reverse_swaps_pedals:
+                    # The title reverses on the brake trigger; with the simulated
+                    # box in R the throttle pedal drives backwards.
+                    brake, throttle = max(brake, throttle), 0.0
+                if engagement < 1.0:
+                    # Releasing the clutch through clutch.slip lets the drive
+                    # in progressively, like a launch.
+                    brake *= engagement
+                    throttle *= engagement
+                if in_neutral:
+                    if cfg.actions.neutral_cuts_throttle:
+                        throttle = 0.0
+                elif gear >= 1:
+                    # A low gear only gets part of the engine; shifting up unlocks
+                    # the rest, so the shifter actually drives the car.
+                    throttle = min(throttle, cfg.actions.throttle_cap(gear))
+                    # Coasting in gear drags the engine (low gears most).
+                    if cfg.actions.engine_brake > 0.0 and throttle < 0.02 and engagement > 0.5:
+                        brake = max(brake, cfg.actions.engine_brake_for(gear, cfg.shifter.gears))
         else:
             self._drive_load = max(throttle, brake)
 
         targets: set[str] = set()
         for key in self.keys_down:
             targets.update(cfg.buttons.get(key, ()))
+        if hold_handbrake:
+            targets.update(expand_target("HANDBRAKE"))
         if cfg.clutch.mode == "button" and self._clutch_engaged:
             targets.update(cfg.clutch.button)
         for pulse in self._pulses:
@@ -337,6 +353,8 @@ class Translator:
             clutch_engaged=self._clutch_engaged,
             gear=gear_label(self.shifter.gear),
             shifter_active=self._shifter_active,
+            shifts=self._shifts,
+            grinds=self._grinds,
         )
 
     # -- internals -----------------------------------------------------------
@@ -401,6 +419,10 @@ class Translator:
         actions = self.config.actions
         for event in events:
             self._pending_shifts.append(event)
+            if event.kind == ShiftKind.GRIND:
+                self._grinds += 1
+            elif event.kind != ShiftKind.NEUTRAL:
+                self._shifts += 1  # a gear engaged (any direction)
             action = actions.action_for(event.kind)
             if action.kind == "brake_tap":
                 self._pulses.append(_Pulse(until=now + actions.brake_tap_ms / 1000.0, brake=actions.brake_tap_strength))

@@ -81,8 +81,10 @@ class StatusLine:
         clutch = "IN " if t.clutch_engaged else "out"
         line = (
             f"{gear} | steer {t.steering_deg:+7.1f}° -> {t.steering:+.2f} | thr {t.throttle:4.2f} "
-            f"| brk {t.brake:4.2f} | clutch {t.clutch:4.2f} {clutch}"
+            f"| brk {t.brake:4.2f} | clutch {t.clutch:4.2f} {clutch} | shifts {t.shifts}"
         )
+        if t.grinds:
+            line += f" ({t.grinds} grind)"
         if force is not None and force.strategy == Strategy.CONSTANT:
             line += f" | ffb {force.current:+.2f}"
         return line
@@ -373,9 +375,11 @@ class Bridge:
     def _log_shifts(self, translator: Translator, force: WheelForceOutput | None, now: float) -> None:
         actions = self.config.actions
         for event in translator.drain_shift_events():
+            t = translator.telemetry()
             self.status.newline()
-            log.info("shift: %-9s %s -> %s  (simulated gear; the game's gearbox stays automatic)",
-                     event.kind.value, gear_label(event.from_gear), gear_label(event.to_gear))
+            count = f"#{t.grinds} grind" if event.kind.value == "grind" else f"#{t.shifts}"
+            log.info("shift %s: %-9s %s -> %s  (simulated gear; the game's gearbox stays automatic)",
+                     count, event.kind.value, gear_label(event.from_gear), gear_label(event.to_gear))
             if force is not None:
                 force.clunk(event.kind.value, actions.engage_clunk, actions.grind_clunk,
                             actions.clunk_ms, actions.grind_ms, now)
